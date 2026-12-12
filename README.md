@@ -14,18 +14,18 @@ Herausgeber: **pAutomation.io**
 - Betriebsarten: zyklisch lesen, lesen/schreiben auf Trigger, schreiben bei Änderung
 - Gerätestatus: ausgefallene Teilnehmer werden nur noch im Prüfintervall abgefragt
 - Diagnose je Kopf und je Wert, sauberes Freigeben von Socket/COM bei Download und Online-Change
-- Geräteinstanzen für romutec romod-Module (16DI, 8DO, 8DO-R, 8AO, 8AI, 4DI2DO-R-3P) und FBX-8UX2DO-R
+- Geräteinstanzen für romutec romod-Module (16DI, 8DO, 8DO-R, 8AO, 8AI, 4DI2DO-R-3P) und FBX-8UX2DO-R in der eigenen Bibliothek PA_Modbus_Romutec (Namespace `PAMBR`)
 
 ## Systemvoraussetzungen
 
 - CODESYS V3.5 und CODESYS Control Runtime (getestet mit Runtime 4.22)
-- Getestet auf CODESYS Control for Linux ARM64 SL (Raspberry Pi CM5, Waveshare IPC-Box) mit RS-485 und Ethernet
+- Getestet auf CODESYS Control for Linux ARM64 SL (Raspberry Pi CM5, Waveshare IPC-Box) und auf einem x86-Industrie-PC mit CODESYS Control for Linux, jeweils unter Debian 13, mit RS-485 und Ethernet
 
 ## Ordner
 
 | Ordner | Inhalt |
 |---|---|
-| `library/` | `PA_Modbus.library` (Quelle) bzw. `PA_Modbus.compiled-library` (Auslieferung) |
+| `library/` | `PA_Modbus.library` und `PA_Modbus_Romutec.library` |
 | `examples/` | Beispiel- und Testprojekt `Universal_Modbus.project` |
 | `src/` | Quellcode als Text (Structured Text), damit Änderungen in Git lesbar sind |
 | `docs/` | Benutzerhandbuch (PDF) |
@@ -54,6 +54,14 @@ Details stehen im [Benutzerhandbuch](docs/PA_Modbus_Benutzerhandbuch.pdf).
 
 ## Lizenz
 
-Proprietär, alle Rechte vorbehalten. © 2026 pAutomation.io. Lizenzbedingungen für Kunden folgen.
+PA_Modbus ist Open Source unter der [Apache License 2.0](LICENSE). Das gilt für den Treiber und für die Geräteinstanzen (PA_Modbus_Romutec). Du darfst den Code frei nutzen, ändern und weitergeben, auch kommerziell. Bitte behalte dabei die Hinweise aus [NOTICE](NOTICE) bei.
 
-CODESYS ist eine Marke der CODESYS GmbH. romod und FBX sind Produkte der romutec Steuer- u. Regelsysteme GmbH.
+© 2026 pAutomation.io
+
+## Mitmachen und Unterstützung
+
+Fehler und Wünsche bitte als Issue melden. Pull Requests, besonders für neue Geräteinstanzen, sind willkommen.
+
+Du brauchst Unterstützung bei Inbetriebnahme, eine Geräteinstanz für dein Gerät oder ein komplettes CODESYS-Projekt? pAutomation.io bietet das als Dienstleistung an: https://pautomation.io
+
+CODESYS ist eine Marke der CODESYS GmbH. romod und FBX sind Produkte der romutec Steuer- u. Regelsysteme GmbH. Dieses Projekt steht in keiner Verbindung zu diesen Unternehmen.
