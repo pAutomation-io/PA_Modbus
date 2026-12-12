@@ -1,1 +1,14 @@
-Quellcode der Bausteine als Structured-Text-Export (nur zum Lesen und Vergleichen, maßgeblich ist die .library).
+# Quellcode PA_Modbus (Structured Text)
+
+Textexport der Bausteine aus `PA_Modbus.library` (Namespace `PAMB`), damit Änderungen in Git lesbar sind.
+Maßgeblich ist die Bibliothek in `library/`. Methoden und Properties stehen jeweils in der Datei ihres Bausteins.
+
+| Ordner | Inhalt |
+|---|---|
+| `Types/` | Aufzählungen, Strukturen, Konstanten (`E_MbError`, `E_MbDataType`, `ST_MbDiag`, `GVL_MbConst` …) |
+| `Core/` | Interface `I_MbMaster`, Wert-Baustein `FB_MbValue`, PDU-/Byte-Order-/CRC-Hilfsfunktionen, Gerätestatus |
+| `Tcp/` | Modbus-TCP-Master `FB_MbTcpMaster` |
+| `Rtu/` | Modbus-RTU-Master `FB_MbRtuMaster` |
+| `Slave/` | Registerabbild, TCP-/RTU-Slave, `FB_MbSlaveValue` |
+
+Stand: Bibliothek 1.0.0.0, Export vom 12.12.2026.
