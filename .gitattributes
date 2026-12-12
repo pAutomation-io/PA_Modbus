@@ -1,0 +1,7 @@
+# CODESYS-Dateien sind binär
+*.library            binary
+*.compiled-library   binary
+*.project            binary
+*.pdf                binary
+*.st                 text eol=lf
+*.md                 text eol=lf

@@ -1,0 +1,11 @@
+# CODESYS Arbeitsdateien
+*.opt
+*.bak
+*.~u
+*.precompilecache
+*.compileinfo
+*.bootinfo
+*.bootinfo_guids
+*.backup
+*.project.backup
+_lock_*
