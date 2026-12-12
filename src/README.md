@@ -12,3 +12,9 @@ Maßgeblich ist die Bibliothek in `library/`. Methoden und Properties stehen jew
 | `Slave/` | Registerabbild, TCP-/RTU-Slave, `FB_MbSlaveValue` |
 
 Stand: Bibliothek 1.0.0.0, Export vom 12.12.2026.
+
+## Geräteinstanzen (eigene Bibliothek PA_Modbus_Romutec)
+
+| Ordner | Inhalt |
+|---|---|
+| `Devices/romutec` | Basisbaustein, romod 16DI/8DO/8DO-R/8AO/8AI/4DI2DO-R-3P, FBX-8UX2DO-R, Konfig- und Datenstrukturen, siehe [README](Devices/romutec/README.md) |
