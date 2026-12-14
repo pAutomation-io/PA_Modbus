@@ -1,0 +1,106 @@
+// romod 4DO-R (5404): 4 Relaisausgaenge (bistabil) mit Tastern fuer Hand-/Automatikbetrieb.
+// R121 Ansteuerung DO (schreiben bei Aenderung), R111 Istzustand DO,
+// R153 Low-Byte Kanal in Automatik, High-Byte Wert im Handbetrieb, R170 Taster gedrueckt.
+// Ein Kanal wechselt durch langen Tastendruck (R10170) zwischen Automatik und Hand.
+// Ueber axSetAuto (Flanke) setzt die Steuerung Kanaele per R152 wieder auf Automatik.
+// Das Aenderungsflag R150 wird bewusst nicht gelesen (Lesen loescht es).
+FUNCTION_BLOCK FB_Romod4DOR EXTENDS FB_RomodBase
+VAR_INPUT
+    axDO      : ARRAY[1..4] OF BOOL;        // Sollzustand DO 1..4 (wirkt nur in Automatik)
+    xRewrite  : BOOL;                       // Flanke: Ausgaenge erneut senden
+    axSetAuto : ARRAY[1..4] OF BOOL;        // Flanke: Kanal zurueck auf Automatik
+    stConfig  : ST_Romod4DORCfg;            // schreiben mit Flanke xWriteConfig
+END_VAR
+VAR_OUTPUT
+    axDOState      : ARRAY[1..4] OF BOOL;   // Istzustand (Bus oder Hand)
+    axAuto         : ARRAY[1..4] OF BOOL;   // Kanal in Automatik
+    axManualValue  : ARRAY[1..4] OF BOOL;   // Wert im Handbetrieb (bzw. beim naechsten Wechsel auf Hand)
+    axButtonPressed: ARRAY[1..4] OF BOOL;   // Taster momentan gedrueckt
+    xManualActive  : BOOL;                  // mindestens ein Kanal im Handbetrieb
+    stConfigActual : ST_Romod4DORCfg;       // im Modul gelesene Konfiguration
+END_VAR
+VAR
+    fbCmd     : PAMB.FB_MbValue;
+    fbState   : PAMB.FB_MbValue;
+    fbSwitch  : PAMB.FB_MbValue;
+    fbButton  : PAMB.FB_MbValue;
+    fbSetAuto : PAMB.FB_MbValue;
+    artSetAuto: ARRAY[1..4] OF R_TRIG;
+    wCmd      : WORD;
+    wState    : WORD;
+    wSwitch   : WORD;
+    wButton   : WORD;
+    wAutoCmd  : WORD;
+    wAutoReq  : WORD;
+    wAutoPend : WORD;
+    xSetAutoExec : BOOL;
+    xSetAutoPrev : BOOL;
+    i         : INT;
+END_VAR
+uiTypeA := 5404;
+uiTypeB := 5404;
+CfgSet(4, 10170, stConfig.uiLongPress);
+CfgSet(5, 10173, WORD_TO_UINT(stConfig.wDefaultAuto));
+CfgSet(6, 10411, stConfig.uiSwitchDelay);
+CfgSet(7, 2135, WORD_TO_UINT(stConfig.wSafeMask));
+CfgSet(8, 2121, WORD_TO_UINT(stConfig.wSafeState));
+CfgSet(9, 1335, WORD_TO_UINT(stConfig.wLedMaskRed));
+CfgSet(10, 1336, WORD_TO_UINT(stConfig.wLedMaskGreen));
+CfgSet(11, 1341, WORD_TO_UINT(stConfig.wLedColorRed));
+CfgSet(12, 1342, WORD_TO_UINT(stConfig.wLedColorGreen));
+SUPER^();
+stConfigActual.uiLongPress    := CfgAct(4);
+stConfigActual.wDefaultAuto   := UINT_TO_WORD(CfgAct(5));
+stConfigActual.uiSwitchDelay  := CfgAct(6);
+stConfigActual.wSafeMask      := UINT_TO_WORD(CfgAct(7));
+stConfigActual.wSafeState     := UINT_TO_WORD(CfgAct(8));
+stConfigActual.wLedMaskRed    := UINT_TO_WORD(CfgAct(9));
+stConfigActual.wLedMaskGreen  := UINT_TO_WORD(CfgAct(10));
+stConfigActual.wLedColorRed   := UINT_TO_WORD(CfgAct(11));
+stConfigActual.wLedColorGreen := UINT_TO_WORD(CfgAct(12));
+
+wCmd := BitsToWord(pBits := ADR(axDO[1]), uiCount := 4);
+fbCmd(itfMaster := itfMaster, xEnable := xEnable, anyValue := wCmd, byUnitId := byUnitId,
+      uiAddress := RegAdr(121), eDataType := PAMB.E_MbDataType.WORD_,
+      eMode := PAMB.E_MbMode.WRITE_ON_CHANGE, xExecute := xRewrite);
+
+fbState(itfMaster := itfMaster, xEnable := xEnable, anyValue := wState, byUnitId := byUnitId,
+        uiAddress := RegAdr(111), eDataType := PAMB.E_MbDataType.WORD_,
+        eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := tInterval);
+WordToBits(wValue := wState, pBits := ADR(axDOState[1]), uiCount := 4);
+
+fbSwitch(itfMaster := itfMaster, xEnable := xEnable, anyValue := wSwitch, byUnitId := byUnitId,
+         uiAddress := RegAdr(153), eDataType := PAMB.E_MbDataType.WORD_,
+         eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := T#1S);
+WordToBits(wValue := wSwitch, pBits := ADR(axAuto[1]), uiCount := 4);                             // Low-Byte
+WordToBits(wValue := SHR(wSwitch, 8), pBits := ADR(axManualValue[1]), uiCount := 4);              // High-Byte
+xManualActive := fbSwitch.udiOkCount > 0 AND ((wSwitch AND 16#000F) <> 16#000F);
+
+fbButton(itfMaster := itfMaster, xEnable := xEnable, anyValue := wButton, byUnitId := byUnitId,
+         uiAddress := RegAdr(170), eDataType := PAMB.E_MbDataType.WORD_,
+         eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := T#1S);
+WordToBits(wValue := wButton, pBits := ADR(axButtonPressed[1]), uiCount := 4);
+
+// Kanaele zurueck auf Automatik: aktuelle Automatik-Bits plus angeforderte Kanaele nach R152
+wAutoReq := 0;
+FOR i := 1 TO 4 DO
+    artSetAuto[i](CLK := axSetAuto[i]);
+    IF artSetAuto[i].Q THEN
+        wAutoReq := wAutoReq OR SHL(WORD#1, i - 1);
+    END_IF
+END_FOR
+wAutoPend := wAutoPend OR wAutoReq;            // merken, falls gerade ein Auftrag laeuft
+xSetAutoExec := FALSE;
+IF wAutoPend <> 0 AND NOT fbSetAuto.xBusy AND NOT xSetAutoPrev THEN
+    wAutoCmd := (wSwitch AND 16#000F) OR wAutoPend;
+    wAutoPend := 0;
+    xSetAutoExec := TRUE;
+END_IF
+xSetAutoPrev := xSetAutoExec;
+fbSetAuto(itfMaster := itfMaster, xEnable := xEnable, anyValue := wAutoCmd, byUnitId := byUnitId,
+          uiAddress := RegAdr(152), eDataType := PAMB.E_MbDataType.WORD_,
+          eMode := PAMB.E_MbMode.WRITE_TRIGGER, xExecute := xSetAutoExec);
+
+xError := xError OR (xEnable AND (fbCmd.xError OR fbState.xError OR fbSwitch.xError
+                                  OR fbButton.xError OR fbSetAuto.xError));
+END_FUNCTION_BLOCK
