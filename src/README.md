@@ -17,4 +17,4 @@ Stand: Bibliothek 1.0.0.0, Export vom 12.12.2026.
 
 | Ordner | Inhalt |
 |---|---|
-| `Devices/romutec` | Basisbaustein, romod 16DI/8DO/8DO-R/8AO/8AI/4DI2DO-R-3P, FBX-8UX2DO-R, Konfig- und Datenstrukturen, siehe [README](Devices/romutec/README.md) |
+| `Devices/romutec` | Basisbaustein, romod 16DI/8DO/8DO-R/4DIO-R/4DO-R/8AO/8AI/4DI2DO-R-3P, FBX-8UX2DO-R, Konfig- und Datenstrukturen, siehe [README](Devices/romutec/README.md) |
