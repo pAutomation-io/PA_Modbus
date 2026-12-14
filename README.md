@@ -14,7 +14,7 @@ Herausgeber: **pAutomation.io**
 - Betriebsarten: zyklisch lesen, lesen/schreiben auf Trigger, schreiben bei Änderung
 - Gerätestatus: ausgefallene Teilnehmer werden nur noch im Prüfintervall abgefragt
 - Diagnose je Kopf und je Wert, sauberes Freigeben von Socket/COM bei Download und Online-Change
-- Geräteinstanzen für romutec romod-Module (16DI, 8DO, 8DO-R, 8AO, 8AI, 4DI2DO-R-3P) und FBX-8UX2DO-R in der eigenen Bibliothek PA_Modbus_Romutec (Namespace `PAMBR`)
+- Geräteinstanzen für romutec romod-Module (16DI, 8DO, 8DO-R, 4DIO-R, 4DO-R, 8AO, 8AI, 4DI2DO-R-3P) und FBX-8UX2DO-R in der eigenen Bibliothek PA_Modbus_Romutec (Namespace `PAMBR`)
 
 ## Systemvoraussetzungen
 
