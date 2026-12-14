@@ -11,7 +11,7 @@ Maßgeblich ist die Bibliothek in `library/`. Methoden und Properties stehen jew
 | `Rtu/` | Modbus-RTU-Master `FB_MbRtuMaster` |
 | `Slave/` | Registerabbild, TCP-/RTU-Slave, `FB_MbSlaveValue` |
 
-Stand: Bibliothek 1.0.0.0, Export vom 12.12.2026.
+Stand: PA_Modbus 1.0.1.0 und PA_Modbus_Romutec 1.1.0.0 (14.12.2026). Der Quellcode von PA_Modbus ist seit 1.0.0.0 unverändert, 1.0.1.0 entfernt nur den leeren Projektinfo-Schlüssel „Placeholder“.
 
 ## Geräteinstanzen (eigene Bibliothek PA_Modbus_Romutec)
 
