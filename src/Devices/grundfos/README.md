@@ -10,14 +10,14 @@ Aufbau wie bei `PA_Modbus_Romutec`: Jede Instanz bekommt den Kopf (`PAMB.FB_MbRt
 
 ¹ Noch nicht übersetzt und nicht an einer Pumpe getestet.
 
-Quelle der Registerbelegung: Grundfos-Funktionsprofil „Modbus for Grundfos pumps“
+Quelle der Registerbelegung: Grundfos-Funktionsprofil „Modbus for Grundfos pumps“, 98367081 05.2025
 (CIM/CIU 200 Modbus RTU, CIM/CIU 500 Modbus TCP). Das Datenblatt selbst liegt nicht im Repo.
 
 ## Was der Baustein macht
 
 - **Lesen** (alle Holding Register, FC 03):
-  - 00021–00032 CIM-Status und Gerätekennung alle 10 s. `xTypeOk`, wenn UnitFamily = 1 und UnitType = 10 (MAGNA3).
-  - 00201–00211 Pumpenstatus und 00301–00356 Messwerte im Intervall `tInterval`.
+  - 00021–00037 CIM-Status, Gerätekennung und Softwarestand alle 10 s. `xTypeOk`, wenn UnitFamily = 1 und UnitType = 10 (MAGNA3).
+  - 00201–00225 Pumpenstatus und 00301–00362 Messwerte im Intervall `tInterval`.
 - **Schreiben** (FC 16, Register 00101–00104): Steuerwort (Fernsteuerung, Ein/Aus, Alarm quittieren),
   Regelungsart, Betriebsart (Auto/Min/Max) und Sollwert in % des Sollwertbereichs.
   Geschrieben wird bei Änderung, nach Wiederkehr der Verbindung und zusätzlich alle `tRefresh`.
@@ -30,6 +30,8 @@ Quelle der Registerbelegung: Grundfos-Funktionsprofil „Modbus for Grundfos pum
 ## Inbetriebnahme
 
 - CIM 200: Baudrate, Parität und Adresse am Modul einstellen (Drehschalter bzw. Software-Register 00003/00004/00009).
-- Steht im CIM das Register 00002 RegisterOffset ≠ 0, denselben Wert in `iAddrOffset` eintragen.
-- Ist am CIM der SCADA-PIN-Schutz aktiv, bleibt `xWriteAccess` FALSE und Schreiben schlägt fehl.
+- `iAddrOffset` bleibt normal 0 (Telegrammadresse = Registernummer − 1).
+- Alarm quittieren: Der Baustein hält das Bit ResetAlarm 2 s lang. Das passt zu beiden Einstellungen von CIM-Register 00005 AutoAckControlBits.
+- Fernwert-Sensoren: RemoteTemp2 (00337) gibt es nur mit Temperatursensor am Analogeingang, RemotePressure1 (00316) nur mit Drucksensor.
+- Wärmezähler (00352–00356, 00359/00360) brauchen an der MAGNA3 einen externen Temperatursensor.
 - Ein/Aus hat Vorrang vor der Betriebsart: Min/Max wirken nur mit `xOn := TRUE`.
