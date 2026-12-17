@@ -1,0 +1,89 @@
+// PREMASGARD 8147-Modbus / 8148-Modbus (LCD) (Kanalfuehler Feuchte, Temperatur, Differenzdruck, Volumenstrom, S+S Regeltechnik)
+// 8147 = +-7000 Pa, 8148 = +-500 Pa. Nach S+S-Anleitung 35200.
+//   FC 04  3x0001..3x0003 Differenzdruck ohne Filter / 1 s / 10 s, 3x0004/05 Temperatur 4 s / 32 s,
+//          3x0006/07 rel. Feuchte 4 s / 32 s, 3x0010/11 Volumenstrom (High * 10000 + Low),
+//          3x0012 Taupunkt, 3x0013 abs. Feuchte, 3x0014 Mischungsverhaeltnis, 3x0015 Enthalpie (je 0,1),
+//          3x0016 Luftdichte (0,001 kg/m3 | 0,1 lb/ft3)
+//   FC 05  0x0001 Autozero, 0x0002 Einheitensystem
+//   FC 06/16 4x0023 k-Faktor, 4x0024 Funktionstyp, 4x0025 Autozero-Zeit, 4x0026 Hoehe ueber NN (fluechtig)
+FUNCTION_BLOCK FB_SsPremasgard814x EXTENDS FB_SsBase
+VAR_INPUT
+    eRange        : E_SsDpRange := E_SsDpRange.PA_500;   // 8148 = PA_500, 8147 = PA_7000
+    eUnits        : E_SsSwitch := E_SsSwitch.OFF;        // OFF = SI (Default), ON = imperial, KEEP = nicht schreiben
+    xAutozero     : BOOL;                                // Flanke: Nullpunktabgleich
+    xWriteFlowCfg : BOOL;                                // Volumenstrom-Parameter schreiben
+    uiKFactor     : UINT := 2000;                        // 1..2000 (4x0023)
+    uiFunctionType: UINT := 1;                           // 1..3 (4x0024)
+    uiAutozeroTime: UINT := 15;                          // 15..1440 min (4x0025)
+    iAltitude     : INT := 0;                            // -500..5000 m (4x0026)
+END_VAR
+VAR_OUTPUT
+    rDp          : REAL;    // Differenzdruck ohne Filterung [Pa | inWC]
+    rDp1s        : REAL;
+    rDp10s       : REAL;
+    rTemp        : REAL;    // Temperatur, Abtastung 4 s
+    rTemp32s     : REAL;
+    rHumidity    : REAL;    // rel. Feuchte, Abtastung 4 s
+    rHumidity32s : REAL;
+    udiVolume    : UDINT;   // Volumenstrom [m3/h | CFM]
+    rDewPoint    : REAL;
+    rAbsHumidity : REAL;
+    rMixingRatio : REAL;
+    rEnthalpy    : REAL;
+    rAirDensity  : REAL;    // Luftdichte [kg/m3 | lb/ft3]
+    aiRaw        : ARRAY[1..16] OF INT;   // Rohwerte 3x0001..3x0016
+END_VAR
+VAR
+    fbIr     : PAMB.FB_MbValue;
+    fbUnits  : PAMB.FB_MbValue;
+    trUnits  : FB_SsTrigger;
+    fbAz     : PAMB.FB_MbValue;
+    fbFlow   : PAMB.FB_MbValue;
+    trFlow   : FB_SsTrigger;
+    aiFlow   : ARRAY[1..4] OF INT;
+    xUnits   : BOOL;
+END_VAR
+SUPER^();
+fbIr(itfMaster := itfMaster, xEnable := xEnable, anyValue := aiRaw, byUnitId := byUnitId,
+     eArea := PAMB.E_MbArea.INPUT_REGISTER, uiAddress := RegAdr(1), eDataType := PAMB.E_MbDataType.INT_,
+     eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := tInterval);
+xUnits := eUnits = E_SsSwitch.ON;
+trUnits(xRequest := xResend, xBusy := fbUnits.xBusy);
+fbUnits(itfMaster := itfMaster, xEnable := xEnable AND eUnits <> E_SsSwitch.KEEP, anyValue := xUnits, byUnitId := byUnitId,
+        eArea := PAMB.E_MbArea.COIL, uiAddress := RegAdr(2), eDataType := PAMB.E_MbDataType.BOOL_,
+        eMode := PAMB.E_MbMode.WRITE_ON_CHANGE, xExecute := trUnits.xExecute);
+fbAz(itfMaster := itfMaster, xEnable := xEnable, anyValue := xTrue, byUnitId := byUnitId,
+     eArea := PAMB.E_MbArea.COIL, uiAddress := RegAdr(1), eDataType := PAMB.E_MbDataType.BOOL_,
+     eMode := PAMB.E_MbMode.WRITE_TRIGGER, xExecute := xAutozero);
+aiFlow[1] := UINT_TO_INT(LIMIT(1, uiKFactor, 2000));
+aiFlow[2] := UINT_TO_INT(LIMIT(1, uiFunctionType, 3));
+aiFlow[3] := UINT_TO_INT(LIMIT(15, uiAutozeroTime, 1440));
+aiFlow[4] := LIMIT(-500, iAltitude, 5000);
+trFlow(xRequest := xResend, xBusy := fbFlow.xBusy);
+fbFlow(itfMaster := itfMaster, xEnable := xEnable AND xWriteFlowCfg, anyValue := aiFlow, byUnitId := byUnitId,
+       eArea := PAMB.E_MbArea.HOLDING_REGISTER, uiAddress := RegAdr(23), eDataType := PAMB.E_MbDataType.INT_,
+       eMode := PAMB.E_MbMode.WRITE_ON_CHANGE, xExecute := trFlow.xExecute);
+
+rDp          := FC_SsDpScale(aiRaw[1], eRange, xUnits);
+rDp1s        := FC_SsDpScale(aiRaw[2], eRange, xUnits);
+rDp10s       := FC_SsDpScale(aiRaw[3], eRange, xUnits);
+rTemp        := Scale(aiRaw[4], 0.1);
+rTemp32s     := Scale(aiRaw[5], 0.1);
+rHumidity    := Scale(aiRaw[6], 0.1);
+rHumidity32s := Scale(aiRaw[7], 0.1);
+udiVolume    := UINT_TO_UDINT(INT_TO_UINT(aiRaw[10])) * 10000 + UINT_TO_UDINT(INT_TO_UINT(aiRaw[11]));
+rDewPoint    := Scale(aiRaw[12], 0.1);
+rAbsHumidity := Scale(aiRaw[13], 0.1);
+rMixingRatio := Scale(aiRaw[14], 0.1);
+rEnthalpy    := Scale(aiRaw[15], 0.1);
+IF xUnits THEN
+    rAirDensity := Scale(aiRaw[16], 0.1);     // lb/ft3 (Anleitung: 312..998 = 31,2..99,8)
+ELSE
+    rAirDensity := Scale(aiRaw[16], 0.001);   // kg/m3 (500..1600 = 0,500..1,600)
+END_IF
+
+Track(fbUnits);
+Track(fbAz);
+Track(fbFlow);
+SetOnline(fbIr);
+END_FUNCTION_BLOCK
