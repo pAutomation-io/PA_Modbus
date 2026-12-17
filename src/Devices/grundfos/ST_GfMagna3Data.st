@@ -13,6 +13,7 @@ STRUCT
     xAtMaxSpeed    : BOOL;
     xAtMinSpeed    : BOOL;
     xAtMaxPower    : BOOL;
+    xForcedToLocal : BOOL;             // lokal erzwungen, Bus wirkt nicht
     eControlMode   : E_GfControlMode;  // aktive Regelungsart
     eOperationMode : E_GfOperationMode;// aktive Betriebsart
     uiAlarmCode    : UINT;             // Grundfos-Alarmcode, 0 = kein Alarm
@@ -26,19 +27,20 @@ STRUCT
     rSpeed         : REAL;             // 1/min
     rFrequency     : REAL;             // Hz
     rMotorCurrent  : REAL;             // A
-    rMotorVoltage  : REAL;             // V
+    rUserSetpoint  : REAL;             // % (eingestellter Sollwert)
     rPower         : REAL;             // W
     rLiquidTemp    : REAL;             // Grad C
-    rRemoteTemp    : REAL;             // Grad C
+    rRemotePressure: REAL;             // bar (nur mit Drucksensor)
     rRemoteTemp2   : REAL;             // Grad C
     rHeatPower     : REAL;             // W
     rHeatDiffTemp  : REAL;             // K
     udiEnergy      : UDINT;            // kWh
-    udiHeatEnergy  : UDINT;            // kWh
+    udiHeatEnergy  : UDINT;            // kWh (Richtung 1)
+    udiHeatEnergy2 : UDINT;            // kWh (Richtung 2)
     udiOperatingHours : UDINT;         // h
     udiPoweredHours   : UDINT;         // h
     udiStarts      : UDINT;
-    rVolume        : REAL;             // m3
+    rVolume        : REAL;             // m3 (Richtung 1)
     uiSpecificEnergy : UINT;           // Wh/m3
 END_STRUCT
 END_TYPE

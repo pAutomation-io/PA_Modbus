@@ -12,9 +12,11 @@ TYPE E_GfControlMode :
     PROP_PRESSURE     := 6,     // Proportionaldruck
     CONST_FLOW        := 7,
     CONST_TEMPERATURE := 8,
+    CONST_DIFF_TEMP   := 9,
     CONST_LEVEL       := 10,
     AUTOADAPT         := 128,
     FLOWADAPT         := 129,
-    CLOSED_LOOP_SENSOR:= 130
+    CLOSED_LOOP_SENSOR:= 130,
+    AUTOADAPT_CP      := 131
 ) UINT;
 END_TYPE
