@@ -1,11 +1,33 @@
-// HYGRASGARD xx-Modbus-SD / xx-Modbus-T3 / Modbus (Feuchte- und Temperaturfuehler, S+S Regeltechnik)
-// Gilt fuer AFTF, KFTF, KFTF 20, RPFTF, RPFTF 20, TW, TW extern, VFTF (gleiche Registerbelegung).
-// Nach S+S-Anleitungen 44800 (xx-Modbus-SD), 35900 (xx-Modbus-T3), 31800 (HYGRASGARD MODBUS).
-//   FC 04  3x0001..3x0008  Temperatur 4 s / 32 s, rel. Feuchte 4 s / 32 s, Taupunkt, absolute Feuchte,
-//                          Mischungsverhaeltnis, Enthalpie (alle Signed 16 Bit, 0,1)
-//   FC 05  0x0002          Einheitensystem 0 = SI, 1 = imperial
-// TW (Taupunktwaechter): rHumidity ist die relative Feuchte am Fuehlerkopf (Betauung).
 FUNCTION_BLOCK FB_SsHygrasgard EXTENDS FB_SsBase
+(*####################################################################################################################
+Erstellt durch:
+
+pAutomation.io
+Jens Pasch
+
+Bibliothek:		PA_Modbus_SplusS (Namespace PAMBS), benoetigt PA_Modbus (PAMB)
+Baustein:		FB_SsHygrasgard
+Lizenz:			Apache 2.0
+
+Compiler Version:	3.5.22.30
+
+Beschreibung:
+HYGRASGARD xx-Modbus-SD / xx-Modbus-T3 / Modbus (Feuchte- und Temperaturfuehler, S+S Regeltechnik)
+Gilt fuer AFTF, KFTF, KFTF 20, RPFTF, RPFTF 20, TW, TW extern, VFTF (gleiche Registerbelegung).
+Nach S+S-Anleitungen 44800 (xx-Modbus-SD), 35900 (xx-Modbus-T3), 31800 (HYGRASGARD MODBUS).
+  FC 04  3x0001..3x0008  Temperatur 4 s / 32 s, rel. Feuchte 4 s / 32 s, Taupunkt, absolute Feuchte,
+                         Mischungsverhaeltnis, Enthalpie (alle Signed 16 Bit, 0,1)
+  FC 05  0x0002          Einheitensystem 0 = SI, 1 = imperial
+TW (Taupunktwaechter): rHumidity ist die relative Feuchte am Fuehlerkopf (Betauung).
+
+------Revisionsanzeiger------
+
+Version			Datum			Verantwortlicher								Bemerkung
+******************************************************************************************************************************************************************
+
+1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+
+####################################################################################################################*)
 VAR_INPUT
     itfMaster   : PAMB.I_MbMaster;     // Kopf (RTU oder TCP-Gateway)
     xEnable     : BOOL := TRUE;
@@ -39,17 +61,23 @@ VAR
     trUnits : FB_SsTrigger;
     xUnits  : BOOL;
 END_VAR
+// Anschluesse an die Basis uebergeben und Basis aufrufen (Neusenden bei Wiederkehr, Fehlersammlung)
 CopyIn(xEnable := xEnable, iAddrOffset := iAddrOffset, tResend := tResend);
 SUPER^();
+
+// Messwerte zyklisch lesen (Input Register, FC 04)
 fbIr(itfMaster := itfMaster, xEnable := xEnable, anyValue := aiRaw, byUnitId := byUnitId,
      eArea := PAMB.E_MbArea.INPUT_REGISTER, uiAddress := RegAdr(1), eDataType := PAMB.E_MbDataType.INT_,
      eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := tInterval);
+
+// Einheitensystem schreiben (Coil, nur wenn nicht KEEP), neu bei Wiederkehr des Geraets
 xUnits := eUnits = E_SsSwitch.ON;
 trUnits(xRequest := xResend, xBusy := fbUnits.xBusy);
 fbUnits(itfMaster := itfMaster, xEnable := xEnable AND eUnits <> E_SsSwitch.KEEP, anyValue := xUnits, byUnitId := byUnitId,
         eArea := PAMB.E_MbArea.COIL, uiAddress := RegAdr(2), eDataType := PAMB.E_MbDataType.BOOL_,
         eMode := PAMB.E_MbMode.WRITE_ON_CHANGE, xExecute := trUnits.xExecute);
 
+// Rohwerte skalieren und auf die Ausgaenge legen
 rTemp        := Scale(aiRaw[1], 0.1);
 rTemp32s     := Scale(aiRaw[2], 0.1);
 rHumidity    := Scale(aiRaw[3], 0.1);
@@ -59,6 +87,7 @@ rAbsHumidity := Scale(aiRaw[6], 0.1);
 rMixingRatio := Scale(aiRaw[7], 0.1);
 rEnthalpy    := Scale(aiRaw[8], 0.1);
 
+// Fehler aller Wert-Bausteine einsammeln, Online-Status aus der Hauptabfrage, Ausgaenge setzen
 Track(fbUnits);
 SetOnline(fbIr);
 xOnline := xBaseOnline; xError := xBaseError; eError := eBaseError;

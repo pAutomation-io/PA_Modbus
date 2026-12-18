@@ -1,16 +1,38 @@
-// RYMASKON 700 Interface - Modbus (z. B. 712-MOD-RH, Raumbediengeraet mit Touchscreen, Luefter, 2 Sonnenschutzzonen, S+S Regeltechnik)
-// Nach S+S "Registertabellen RYMASKON 700 - Modbus" (MOD3.102, 31.01.2022). Register-Offsets ab 0.
-// Werkseinstellung: Adresse 1, 9600 Baud, keine Paritaet, 1 Stoppbit.
-//   FC 02  100 Digitaleingang, 101 Relais, 103 Licht, 104 Klima, 105 OFF-Modus, 106 Displaysperre,
-//          107 Party (Boost), 108 ECO, 110 Luefter Automatik
-//   FC 04  100 Temp. interner Sensor 3, 101 Sensor 1 (RI1), 102 Sensor 2 (RI2), 103 aktuelle Solltemperatur,
-//          104 Betriebszustand, 105 Feuchte (RH), 106 Alarmstatus, 107 Diskrete Eingaenge als Wort,
-//          111 Luefterstufe, 112 Betriebsart-Symbol, 113 CO2 [ppm], 200 Firmware
-//   FC 05  100 OFF-Override, 101 ECO-Override, 103 Party-Override
-//   FC 06  100 Nenn-Solltemperatur (0,1), 130 Override Klima, 131 Override Licht, 132 Override Displaysperre,
-//          136 Override Relais, 412..415 Sonnenschutz 1/2 Hoehe und Lamelle (0..1000)
-// Alle Schreibgruppen sind standardmaessig aus, damit die Bedienung am Geraet erhalten bleibt.
 FUNCTION_BLOCK FB_SsRymaskon700 EXTENDS FB_SsBase
+(*####################################################################################################################
+Erstellt durch:
+
+pAutomation.io
+Jens Pasch
+
+Bibliothek:		PA_Modbus_SplusS (Namespace PAMBS), benoetigt PA_Modbus (PAMB)
+Baustein:		FB_SsRymaskon700
+Lizenz:			Apache 2.0
+
+Compiler Version:	3.5.22.30
+
+Beschreibung:
+RYMASKON 700 Interface - Modbus (z. B. 712-MOD-RH, Raumbediengeraet mit Touchscreen, Luefter, 2 Sonnenschutzzonen, S+S Regeltechnik)
+Nach S+S "Registertabellen RYMASKON 700 - Modbus" (MOD3.102, 31.01.2022). Register-Offsets ab 0.
+Werkseinstellung: Adresse 1, 9600 Baud, keine Paritaet, 1 Stoppbit.
+  FC 02  100 Digitaleingang, 101 Relais, 103 Licht, 104 Klima, 105 OFF-Modus, 106 Displaysperre,
+         107 Party (Boost), 108 ECO, 110 Luefter Automatik
+  FC 04  100 Temp. interner Sensor 3, 101 Sensor 1 (RI1), 102 Sensor 2 (RI2), 103 aktuelle Solltemperatur,
+         104 Betriebszustand, 105 Feuchte (RH), 106 Alarmstatus, 107 Diskrete Eingaenge als Wort,
+         111 Luefterstufe, 112 Betriebsart-Symbol, 113 CO2 [ppm], 200 Firmware
+  FC 05  100 OFF-Override, 101 ECO-Override, 103 Party-Override
+  FC 06  100 Nenn-Solltemperatur (0,1), 130 Override Klima, 131 Override Licht, 132 Override Displaysperre,
+         136 Override Relais, 412..415 Sonnenschutz 1/2 Hoehe und Lamelle (0..1000)
+Alle Schreibgruppen sind standardmaessig aus, damit die Bedienung am Geraet erhalten bleibt.
+
+------Revisionsanzeiger------
+
+Version			Datum			Verantwortlicher								Bemerkung
+******************************************************************************************************************************************************************
+
+1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+
+####################################################################################################################*)
 VAR_INPUT
     itfMaster   : PAMB.I_MbMaster;     // Kopf (RTU oder TCP-Gateway)
     xEnable     : BOOL := TRUE;
@@ -72,28 +94,39 @@ VAR
     auiCoilReg : ARRAY[0..2] OF UINT := [100, 101, 103];
     i       : INT;
 END_VAR
+// Registerzaehlung dieses Geraets (Offsets ab 0 laut S+S-Registertabelle)
 uiRegBase := 0;
+
+// Anschluesse an die Basis uebergeben und Basis aufrufen (Neusenden bei Wiederkehr, Fehlersammlung)
 CopyIn(xEnable := xEnable, iAddrOffset := iAddrOffset, tResend := tResend);
 SUPER^();
+
+// Messwerte zyklisch lesen (Input Register, FC 04)
 fbIrA(itfMaster := itfMaster, xEnable := xEnable, anyValue := aiIrA, byUnitId := byUnitId,
       eArea := PAMB.E_MbArea.INPUT_REGISTER, uiAddress := RegAdr(100), eDataType := PAMB.E_MbDataType.INT_,
       eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := tInterval);
 fbIrB(itfMaster := itfMaster, xEnable := xEnable, anyValue := aiIrB, byUnitId := byUnitId,
       eArea := PAMB.E_MbArea.INPUT_REGISTER, uiAddress := RegAdr(111), eDataType := PAMB.E_MbDataType.INT_,
       eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := tInterval);
+
+// Firmware selten lesen
 fbFw(itfMaster := itfMaster, xEnable := xEnable, anyValue := uiFirmware, byUnitId := byUnitId,
      eArea := PAMB.E_MbArea.INPUT_REGISTER, uiAddress := RegAdr(200), eDataType := PAMB.E_MbDataType.UINT_,
      eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := T#60S);
+
+// Zustaende zyklisch lesen (Discrete Inputs, FC 02)
 fbDi(itfMaster := itfMaster, xEnable := xEnable, anyValue := axDi, byUnitId := byUnitId,
      eArea := PAMB.E_MbArea.DISCRETE_INPUT, uiAddress := RegAdr(100), eDataType := PAMB.E_MbDataType.BOOL_,
      eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := tInterval);
 
+// Solltemperaturen in 0,1 Grad umrechnen und schreiben (nur mit Freigabe)
 uiSp := REAL_TO_UINT(LIMIT(0.0, rSetpointNominal, 95.0) * 10.0);
 trSp(xRequest := xResend, xBusy := fbSp.xBusy);
 fbSp(itfMaster := itfMaster, xEnable := xEnable AND xWriteSetpoint, anyValue := uiSp, byUnitId := byUnitId,
      eArea := PAMB.E_MbArea.HOLDING_REGISTER, uiAddress := RegAdr(100), eDataType := PAMB.E_MbDataType.UINT_,
      eMode := PAMB.E_MbMode.WRITE_ON_CHANGE, xExecute := trSp.xExecute);
 
+// Overrides: Coils und Override-Register schreiben (nur mit Freigabe)
 axCoil[0] := xOffOverride;
 axCoil[1] := xEcoOverride;
 axCoil[2] := xPartyOverride;
@@ -115,6 +148,7 @@ fbOvr2(itfMaster := itfMaster, xEnable := xEnable AND xWriteOverrides, anyValue 
        eArea := PAMB.E_MbArea.HOLDING_REGISTER, uiAddress := RegAdr(136), eDataType := PAMB.E_MbDataType.UINT_,
        eMode := PAMB.E_MbMode.WRITE_ON_CHANGE, xExecute := trOvr2.xExecute);
 
+// Sonnenschutz Hoehe/Lamelle in 0,1 % schreiben (nur mit Freigabe)
 auiSun[0] := REAL_TO_UINT(LIMIT(0.0, rSunshade1Level, 100.0) * 10.0);
 auiSun[1] := REAL_TO_UINT(LIMIT(0.0, rSunshade1Tilt, 100.0) * 10.0);
 auiSun[2] := REAL_TO_UINT(LIMIT(0.0, rSunshade2Level, 100.0) * 10.0);
@@ -124,6 +158,7 @@ fbSun(itfMaster := itfMaster, xEnable := xEnable AND xWriteSunshade, anyValue :=
       eArea := PAMB.E_MbArea.HOLDING_REGISTER, uiAddress := RegAdr(412), eDataType := PAMB.E_MbDataType.UINT_,
       eMode := PAMB.E_MbMode.WRITE_ON_CHANGE, xExecute := trSun.xExecute);
 
+// Rohwerte skalieren und auf die Ausgaenge legen
 rTempInternal    := Scale(aiIrA[0], 0.1);
 rTempRi1         := Scale(aiIrA[1], 0.1);
 rTempRi2         := Scale(aiIrA[2], 0.1);
@@ -138,6 +173,7 @@ uiCo2            := INT_TO_UINT(aiIrB[2]);
 xDi := axDi[0];  xRelay := axDi[1];  xLight := axDi[3];  xAircon := axDi[4];  xOff := axDi[5];
 xDisplayLocked := axDi[6];  xParty := axDi[7];  xEco := axDi[8];  xFanAuto := axDi[10];
 
+// Fehler aller Wert-Bausteine einsammeln, Online-Status aus der Hauptabfrage, Ausgaenge setzen
 Track(fbIrB);
 Track(fbFw);
 Track(fbDi);

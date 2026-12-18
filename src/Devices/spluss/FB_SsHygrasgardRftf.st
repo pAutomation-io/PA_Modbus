@@ -1,15 +1,37 @@
-// HYGRASGARD RFTF-Modbus (Raumbedien-Feuchte/Temperaturfuehler mit Praesenztaster, LEDs, Drehschalter, S+S Regeltechnik)
-// Varianten: RFTF-Modbus, -P (Potentiometer), -T (Taster), -5L (5 LEDs), -D5 (Drehschalter), LCD.
-// Nach S+S-Anleitung 32800.
-//   FC 02  1x0001  Praesenztaster gedrueckt / LED-Status gesetzt (gespeichert)
-//          1x0002  Praesenztaster freigegeben
-//          1x0003  Praesenztaster aktueller Zustand
-//   FC 04  3x0001..3x0010  Temperatur 4 s / 32 s, Feuchte 4 s / 32 s, Sollwert-Poti, Taupunkt, abs. Feuchte,
-//                          Mischungsverhaeltnis, Enthalpie (Signed 16 Bit, 0,1), Drehschalter (0..4 = Stellung 1..5)
-//   FC 05  0x0001..0x0005 LED 1..5, 0x0006 LED-Taster-Status setzen/loeschen, 0x0007 LCD-Beleuchtung, 0x0008 Einheitensystem
-//   FC 06/16 4x0013 Bargraph-Wert (0..1000 = 0..100 %), 4x0014 Bargraph-Modus, 4x0015..4x0019 LED-Modus,
-//            4x0020..4x0024 LED-Farbe, 4x0040 Helligkeit LCD-Beleuchtung (0..63)
 FUNCTION_BLOCK FB_SsHygrasgardRftf EXTENDS FB_SsBase
+(*####################################################################################################################
+Erstellt durch:
+
+pAutomation.io
+Jens Pasch
+
+Bibliothek:		PA_Modbus_SplusS (Namespace PAMBS), benoetigt PA_Modbus (PAMB)
+Baustein:		FB_SsHygrasgardRftf
+Lizenz:			Apache 2.0
+
+Compiler Version:	3.5.22.30
+
+Beschreibung:
+HYGRASGARD RFTF-Modbus (Raumbedien-Feuchte/Temperaturfuehler mit Praesenztaster, LEDs, Drehschalter, S+S Regeltechnik)
+Varianten: RFTF-Modbus, -P (Potentiometer), -T (Taster), -5L (5 LEDs), -D5 (Drehschalter), LCD.
+Nach S+S-Anleitung 32800.
+  FC 02  1x0001  Praesenztaster gedrueckt / LED-Status gesetzt (gespeichert)
+         1x0002  Praesenztaster freigegeben
+         1x0003  Praesenztaster aktueller Zustand
+  FC 04  3x0001..3x0010  Temperatur 4 s / 32 s, Feuchte 4 s / 32 s, Sollwert-Poti, Taupunkt, abs. Feuchte,
+                         Mischungsverhaeltnis, Enthalpie (Signed 16 Bit, 0,1), Drehschalter (0..4 = Stellung 1..5)
+  FC 05  0x0001..0x0005 LED 1..5, 0x0006 LED-Taster-Status setzen/loeschen, 0x0007 LCD-Beleuchtung, 0x0008 Einheitensystem
+  FC 06/16 4x0013 Bargraph-Wert (0..1000 = 0..100 %), 4x0014 Bargraph-Modus, 4x0015..4x0019 LED-Modus,
+           4x0020..4x0024 LED-Farbe, 4x0040 Helligkeit LCD-Beleuchtung (0..63)
+
+------Revisionsanzeiger------
+
+Version			Datum			Verantwortlicher								Bemerkung
+******************************************************************************************************************************************************************
+
+1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+
+####################################################################################################################*)
 VAR_INPUT
     itfMaster   : PAMB.I_MbMaster;     // Kopf (RTU oder TCP-Gateway)
     xEnable     : BOOL := TRUE;
@@ -75,11 +97,16 @@ VAR
     xFalse    : BOOL;
     i         : INT;
 END_VAR
+// Anschluesse an die Basis uebergeben und Basis aufrufen (Neusenden bei Wiederkehr, Fehlersammlung)
 CopyIn(xEnable := xEnable, iAddrOffset := iAddrOffset, tResend := tResend);
 SUPER^();
+
+// Messwerte zyklisch lesen (Input Register, FC 04)
 fbIr(itfMaster := itfMaster, xEnable := xEnable, anyValue := aiRaw, byUnitId := byUnitId,
      eArea := PAMB.E_MbArea.INPUT_REGISTER, uiAddress := RegAdr(1), eDataType := PAMB.E_MbDataType.INT_,
      eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := tInterval);
+
+// Zustaende zyklisch lesen (Discrete Inputs, FC 02)
 fbDi(itfMaster := itfMaster, xEnable := xEnable, anyValue := axDi, byUnitId := byUnitId,
      eArea := PAMB.E_MbArea.DISCRETE_INPUT, uiAddress := RegAdr(1), eDataType := PAMB.E_MbDataType.BOOL_,
      eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := tInterval);
@@ -133,6 +160,7 @@ fbClear(itfMaster := itfMaster, xEnable := xEnable, anyValue := xFalse, byUnitId
         eArea := PAMB.E_MbArea.COIL, uiAddress := RegAdr(6), eDataType := PAMB.E_MbDataType.BOOL_,
         eMode := PAMB.E_MbMode.WRITE_TRIGGER, xExecute := xClearButton);
 
+// Rohwerte skalieren und auf die Ausgaenge legen
 rTemp        := Scale(aiRaw[1], 0.1);
 rTemp32s     := Scale(aiRaw[2], 0.1);
 rHumidity    := Scale(aiRaw[3], 0.1);
@@ -149,6 +177,7 @@ xButtonLatched  := axDi[1];
 xButtonReleased := axDi[2];
 xButton         := axDi[3];
 
+// Fehler aller Wert-Bausteine einsammeln, Online-Status aus der Hauptabfrage, Ausgaenge setzen
 Track(fbDi);
 Track(fbUnits);
 FOR i := 1 TO 5 DO

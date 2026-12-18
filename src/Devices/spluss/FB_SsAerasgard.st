@@ -1,16 +1,38 @@
-// AERASGARD ...-CO2-Modbus (CO2-, Luftqualitaets-, Feuchte- und Temperaturfuehler, S+S Regeltechnik)
-// Gilt fuer:
-//   eType = ROOM : RCO2, RLQ-CO2, RFTM-CO2, RFTM-CO2 P, RFTM-LQ-PS-CO2, RFTM-PS          (Anleitung 45800 / 37900)
-//   eType = DUCT : KCO2, KLQ-CO2, KFTM-LQ-CO2, ACO2, ALQ-CO2, AFTM-LQ-CO2               (Anleitungen 45900 / 39300, 46000 / 39200)
-//   eType = FSFTM: FSFTM-CO2, FSFTM-CO2 P                                                (Anleitung 35500)
-//   FC 04  3x0001/02 CO2 4 s / 32 s [ppm], 3x0003/04 VOC 4 s / 32 s [0,1 %], 3x0005/06 Temperatur [0,1 Grad],
-//          3x0007/08 rel. Feuchte [0,1 %], 3x0009/10 Luftdruck [hPa] (nur DUCT), 3x0011 Potentiometer [0,1 %] (nur Variante P),
-//          3x0012/13 VOC [ppb] (ROOM, DUCT), 3x0014/15 Feinstaub PM [ug/m3] (ROOM, Variante PS)
-//   FC 05  0x0001 Autozero CO2, 0x0002 Autozero VOC, 0x0003 automatische Kalibrierung CO2,
-//          0x0005..0x0007 VOC-Empfindlichkeit, 0x0008 LCD-Beleuchtung (ROOM), 0x0009 Einheitensystem,
-//          0x0010 Feinstaub-Partikelgroesse PM2,5 / PM10 (ROOM)
-// Messgroessen, die die jeweilige Variante nicht hat (z. B. VOC beim RCO2), liefern 0 oder einen festen Wert.
 FUNCTION_BLOCK FB_SsAerasgard EXTENDS FB_SsBase
+(*####################################################################################################################
+Erstellt durch:
+
+pAutomation.io
+Jens Pasch
+
+Bibliothek:		PA_Modbus_SplusS (Namespace PAMBS), benoetigt PA_Modbus (PAMB)
+Baustein:		FB_SsAerasgard
+Lizenz:			Apache 2.0
+
+Compiler Version:	3.5.22.30
+
+Beschreibung:
+AERASGARD ...-CO2-Modbus (CO2-, Luftqualitaets-, Feuchte- und Temperaturfuehler, S+S Regeltechnik)
+Gilt fuer:
+  eType = ROOM : RCO2, RLQ-CO2, RFTM-CO2, RFTM-CO2 P, RFTM-LQ-PS-CO2, RFTM-PS          (Anleitung 45800 / 37900)
+  eType = DUCT : KCO2, KLQ-CO2, KFTM-LQ-CO2, ACO2, ALQ-CO2, AFTM-LQ-CO2               (Anleitungen 45900 / 39300, 46000 / 39200)
+  eType = FSFTM: FSFTM-CO2, FSFTM-CO2 P                                                (Anleitung 35500)
+  FC 04  3x0001/02 CO2 4 s / 32 s [ppm], 3x0003/04 VOC 4 s / 32 s [0,1 %], 3x0005/06 Temperatur [0,1 Grad],
+         3x0007/08 rel. Feuchte [0,1 %], 3x0009/10 Luftdruck [hPa] (nur DUCT), 3x0011 Potentiometer [0,1 %] (nur Variante P),
+         3x0012/13 VOC [ppb] (ROOM, DUCT), 3x0014/15 Feinstaub PM [ug/m3] (ROOM, Variante PS)
+  FC 05  0x0001 Autozero CO2, 0x0002 Autozero VOC, 0x0003 automatische Kalibrierung CO2,
+         0x0005..0x0007 VOC-Empfindlichkeit, 0x0008 LCD-Beleuchtung (ROOM), 0x0009 Einheitensystem,
+         0x0010 Feinstaub-Partikelgroesse PM2,5 / PM10 (ROOM)
+Messgroessen, die die jeweilige Variante nicht hat (z. B. VOC beim RCO2), liefern 0 oder einen festen Wert.
+
+------Revisionsanzeiger------
+
+Version			Datum			Verantwortlicher								Bemerkung
+******************************************************************************************************************************************************************
+
+1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+
+####################################################################################################################*)
 VAR_INPUT
     itfMaster   : PAMB.I_MbMaster;     // Kopf (RTU oder TCP-Gateway)
     xEnable     : BOOL := TRUE;
@@ -84,8 +106,11 @@ VAR
     uiVocSensLast : UINT;
     i         : INT;
 END_VAR
+// Anschluesse an die Basis uebergeben und Basis aufrufen (Neusenden bei Wiederkehr, Fehlersammlung)
 CopyIn(xEnable := xEnable, iAddrOffset := iAddrOffset, tResend := tResend);
 SUPER^();
+
+// Messwerte zyklisch lesen (Input Register, FC 04)
 fbIr(itfMaster := itfMaster, xEnable := xEnable, anyValue := aiBase, byUnitId := byUnitId,
      eArea := PAMB.E_MbArea.INPUT_REGISTER, uiAddress := RegAdr(1), eDataType := PAMB.E_MbDataType.INT_,
      eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := tInterval);
@@ -150,6 +175,7 @@ aiRaw[13] := UINT_TO_INT(auiVoc[2]);
 aiRaw[14] := aiPm[1];
 aiRaw[15] := aiPm[2];
 
+// Rohwerte skalieren und auf die Ausgaenge legen
 rCo2            := INT_TO_REAL(aiBase[1]);
 rCo2_32s        := INT_TO_REAL(aiBase[2]);
 rVoc            := Scale(aiBase[3], 0.1);
@@ -166,6 +192,7 @@ uiVocPpb32s     := auiVoc[2];
 rPm             := INT_TO_REAL(aiPm[1]);
 rPm32s          := INT_TO_REAL(aiPm[2]);
 
+// Fehler aller Wert-Bausteine einsammeln, Online-Status aus der Hauptabfrage, Ausgaenge setzen
 Track(fbPress);
 Track(fbPot);
 Track(fbVocPpb);
