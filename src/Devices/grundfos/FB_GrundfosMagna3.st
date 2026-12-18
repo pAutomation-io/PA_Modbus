@@ -1,14 +1,37 @@
-// Grundfos MAGNA3 (Einzelpumpe) ueber CIM 200 (Modbus RTU) oder CIM 500 (Modbus TCP).
-// Registerbelegung nach Grundfos-Funktionsprofil "Modbus for Grundfos pumps"
-// (CIM/CIU 200 Modbus RTU, CIM/CIU 500 Modbus TCP), 98367081 05.2025. Alle Bloecke sind Holding Register (FC 03/16).
-// Registernummern wie im Profil (00101 ...); Telegrammadresse = Nummer - 1 + iAddrOffset.
-//
-// Lesen:     00021..00037 CIM-Status, Geraetekennung, Softwarestand (alle 10 s)
-//            00201..00225 Pumpenstatus, 00301..00362 Messwerte (im Intervall tInterval)
-// Schreiben: 00101..00104 Steuerwort, Regelungsart, Betriebsart, Sollwert (bei Aenderung
-//            und zusaetzlich alle tRefresh, damit die Pumpe nach Spannungsausfall die Vorgaben wieder hat)
-// Mit xReadOnly := TRUE schreibt der Baustein nichts (nur Ueberwachung).
 FUNCTION_BLOCK FB_GrundfosMagna3
+(*####################################################################################################################
+Erstellt durch:
+
+pAutomation.io
+Jens Pasch
+
+Bibliothek:		PA_Modbus_Grundfos (Namespace PAMBG), benoetigt PA_Modbus (PAMB)
+Baustein:		FB_GrundfosMagna3
+Lizenz:			Apache 2.0
+
+Compiler Version:	3.5.22.30
+
+Beschreibung:
+Grundfos MAGNA3 (Einzelpumpe) ueber CIM 200 (Modbus RTU) oder CIM 500 (Modbus TCP).
+Grundlage: Grundfos-Funktionsprofil "Modbus for Grundfos pumps" (CIM/CIU 200 Modbus RTU,
+CIM/CIU 500 Modbus TCP), 98367081 05.2025. Alle Bloecke sind Holding Register (FC 03/16).
+Registernummern wie im Profil (00101 ...); Telegrammadresse = Nummer - 1 + iAddrOffset.
+Geraetekennung: UnitFamily (00030) = 1, UnitType (00031) = 10.
+Lesen:     00021..00037 CIM-Status, Geraetekennung, Softwarestand (alle 10 s),
+           00201..00225 Pumpenstatus, 00301..00362 Messwerte (im Intervall tInterval).
+Schreiben: 00101..00104 Steuerwort, Regelungsart, Betriebsart, Sollwert (bei Aenderung und
+           zusaetzlich alle tRefresh, damit die Pumpe nach Spannungsausfall die Vorgaben wieder hat).
+Mit xReadOnly := TRUE schreibt der Baustein nichts (nur Ueberwachung).
+Werte, die die Pumpe nicht liefert (16#FFFF), stehen auf 0; Pruefung mit IsAvailable().
+
+------Revisionsanzeiger------
+
+Version			Datum			Verantwortlicher								Bemerkung
+******************************************************************************************************************************************************************
+
+1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+
+####################################################################################################################*)
 VAR_INPUT
     itfMaster      : PAMB.I_MbMaster;               // Kopf (RTU oder TCP)
     xEnable        : BOOL := TRUE;
@@ -102,101 +125,137 @@ VAR CONSTANT
     K_OFFSET  : REAL := 273.15;
 END_VAR
 
-// ---- Lesen ----
-fbCim(itfMaster := itfMaster, xEnable := xEnable, anyValue := awCim, byUnitId := byUnitId,
-      uiAddress := RegAdr(21), eDataType := PAMB.E_MbDataType.WORD_,
-      eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := T#10S);
-fbStatus(itfMaster := itfMaster, xEnable := xEnable, anyValue := awStatus, byUnitId := byUnitId,
-         uiAddress := RegAdr(201), eDataType := PAMB.E_MbDataType.WORD_,
-         eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := tInterval);
-fbData(itfMaster := itfMaster, xEnable := xEnable, anyValue := awData, byUnitId := byUnitId,
-       uiAddress := RegAdr(301), eDataType := PAMB.E_MbDataType.WORD_,
-       eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := tInterval);
 
-xOnline := xEnable AND fbCim.udiOkCount > 0 AND NOT fbCim.xError;
+// CIM-Status und Geraetekennung 00021..00037 lesen (alle 10 s)
+fbCim(
+    itfMaster := itfMaster,
+    xEnable   := xEnable,
+    anyValue  := awCim,
+    byUnitId  := byUnitId,
+    uiAddress := RegAdr(21),
+    eDataType := PAMB.E_MbDataType.WORD_,
+    eMode     := PAMB.E_MbMode.READ_CYCLIC,
+    tInterval := T#10S);
+
+// Pumpenstatus 00201..00225 lesen (zyklisch)
+fbStatus(
+    itfMaster := itfMaster,
+    xEnable   := xEnable,
+    anyValue  := awStatus,
+    byUnitId  := byUnitId,
+    uiAddress := RegAdr(201),
+    eDataType := PAMB.E_MbDataType.WORD_,
+    eMode     := PAMB.E_MbMode.READ_CYCLIC,
+    tInterval := tInterval);
+
+// Messwerte 00301..00362 lesen (zyklisch)
+fbData(
+    itfMaster := itfMaster,
+    xEnable   := xEnable,
+    anyValue  := awData,
+    byUnitId  := byUnitId,
+    uiAddress := RegAdr(301),
+    eDataType := PAMB.E_MbDataType.WORD_,
+    eMode     := PAMB.E_MbMode.READ_CYCLIC,
+    tInterval := tInterval);
+
+// Online- und Typpruefung (MAGNA3: UnitFamily 1, UnitType 10)
+xOnline       := xEnable AND fbCim.udiOkCount > 0 AND NOT fbCim.xError;
 uiUnitFamily  := WORD_TO_UINT(awCim[30]);
 uiUnitType    := WORD_TO_UINT(awCim[31]);
 uiUnitVersion := WORD_TO_UINT(awCim[32]);
-xTypeOk := uiUnitFamily = 1 AND uiUnitType = 10;
+xTypeOk       := uiUnitFamily = 1 AND uiUnitType = 10;
 
-// ---- Schreiben ----
-tpReset(IN := xResetAlarm, PT := T#2S);             // Bit so lange halten, bis es sicher geschrieben ist
-awCtrl[101] := 0;
-awCtrl[101].0 := xRemote;
-awCtrl[101].1 := xOn;
-awCtrl[101].2 := tpReset.Q;
-awCtrl[102] := UINT_TO_WORD(eControlMode);
-awCtrl[103] := UINT_TO_WORD(eOperationMode);
-awCtrl[104] := REAL_TO_WORD(LIMIT(0.0, rSetpoint, 100.0) * 100.0);
+// Steuerregister 00101..00104 zusammenstellen
+// ResetAlarm 2 s halten, damit das Bit sicher geschrieben wird (passt zu AutoAckControlBits 0 und 1)
+tpReset(IN := xResetAlarm, PT := T#2S);
+awCtrl[101]   := 0;
+awCtrl[101].0 := xRemote;                           // RemoteAccessReq
+awCtrl[101].1 := xOn;                               // OnOffReq
+awCtrl[101].2 := tpReset.Q;                         // ResetAlarm
+awCtrl[102]   := UINT_TO_WORD(eControlMode);
+awCtrl[103]   := UINT_TO_WORD(eOperationMode);
+awCtrl[104]   := REAL_TO_WORD(LIMIT(0.0, rSetpoint, 100.0) * 100.0);   // 0,01 %
 
+// Zusaetzliches Schreiben: alle tRefresh und nach Wiederkehr der Verbindung
 rtOnline(CLK := xOnline AND xTypeOk);
 xRefresh := FALSE;
 IF tRefresh > T#0S THEN
     tonRefresh(IN := NOT tonRefresh.Q, PT := tRefresh);
     xRefresh := tonRefresh.Q;
 END_IF
-fbCtrl(itfMaster := itfMaster, xEnable := xEnable AND NOT xReadOnly AND xOnline AND xTypeOk,
-       anyValue := awCtrl, byUnitId := byUnitId,
-       uiAddress := RegAdr(101), eDataType := PAMB.E_MbDataType.WORD_,
-       eMode := PAMB.E_MbMode.WRITE_ON_CHANGE, xForceMultiple := TRUE,
-       xExecute := xRefresh OR rtOnline.Q);
+
+// Steuerregister 00101..00104 schreiben (bei Aenderung, FC 16)
+fbCtrl(
+    itfMaster      := itfMaster,
+    xEnable        := xEnable AND NOT xReadOnly AND xOnline AND xTypeOk,
+    anyValue       := awCtrl,
+    byUnitId       := byUnitId,
+    uiAddress      := RegAdr(101),
+    eDataType      := PAMB.E_MbDataType.WORD_,
+    eMode          := PAMB.E_MbMode.WRITE_ON_CHANGE,
+    xForceMultiple := TRUE,
+    xExecute       := xRefresh OR rtOnline.Q);
 xWriteError := fbCtrl.xError;
 
-// ---- Status 00201..00211 ----
+// Statusbits 00201 auswerten
 wSt := awStatus[201];
-xAtMaxPower   := wSt.5;
-xRunning      := wSt.6;
-xRemoteActive := wSt.8;
-xPumpOn       := wSt.9;
-xAlarm        := wSt.10;
-xWarning      := wSt.11;
-xForcedToLocal:= wSt.12;
-xAtMaxSpeed   := wSt.13;
-xAtMinSpeed   := wSt.15;
+xAtMaxPower    := wSt.5;
+xRunning       := wSt.6;
+xRemoteActive  := wSt.8;
+xPumpOn        := wSt.9;
+xAlarm         := wSt.10;
+xWarning       := wSt.11;
+xForcedToLocal := wSt.12;
+xAtMaxSpeed    := wSt.13;
+xAtMinSpeed    := wSt.15;
+
+// Weitere Statusregister 00202..00225 uebernehmen und skalieren
 rProcessFeedback  := Scale(awStatus[202], 0.01);
 eActControlMode   := WORD_TO_UINT(awStatus[203]);
 eActOperationMode := WORD_TO_UINT(awStatus[204]);
-uiAlarmCode   := SEL(awStatus[205] = NA, WORD_TO_UINT(awStatus[205]), 0);
-uiWarningCode := SEL(awStatus[206] = NA, WORD_TO_UINT(awStatus[206]), 0);
-eSensorUnit   := WORD_TO_UINT(awStatus[209]);
+uiAlarmCode       := SEL(awStatus[205] = NA, WORD_TO_UINT(awStatus[205]), 0);
+uiWarningCode     := SEL(awStatus[206] = NA, WORD_TO_UINT(awStatus[206]), 0);
+eSensorUnit       := WORD_TO_UINT(awStatus[209]);
 rSetpointRangeMin := Scale(awStatus[215], 0.01);
 rSetpointRangeMax := Scale(awStatus[216], 0.01);
-uiControlSource := SEL(awStatus[225] = NA, WORD_TO_UINT(awStatus[225]), 0);
+uiControlSource   := SEL(awStatus[225] = NA, WORD_TO_UINT(awStatus[225]), 0);
 
-// ---- Messwerte 00301..00362 ----
-rHead           := Scale(awData[301], 0.001);
-rFlow           := Scale(awData[302], 0.1);
-rRelPerformance := Scale(awData[303], 0.01);
-rSpeed          := Scale(awData[304], 1.0);
-rFrequency      := Scale(awData[305], 0.1);
-rActualSetpoint := Scale(awData[308], 0.01);
-rMotorCurrent   := Scale(awData[309], 0.1);
-rDcLinkVoltage  := Scale(awData[310], 0.1);
-rPower          := UDINT_TO_REAL(U32(312));
-rRemotePressure := Scale(awData[316], 0.001);
-rElectronicTemp := Temp(awData[321]);
-rLiquidTemp     := Temp(awData[322]);
-uiSpecificEnergy:= SEL(awData[326] = NA, WORD_TO_UINT(awData[326]), 0);
+// Messwerte 00301..00362 uebernehmen und skalieren (Temperaturen von 0,01 K in Grad C)
+rHead             := Scale(awData[301], 0.001);
+rFlow             := Scale(awData[302], 0.1);
+rRelPerformance   := Scale(awData[303], 0.01);
+rSpeed            := Scale(awData[304], 1.0);
+rFrequency        := Scale(awData[305], 0.1);
+rActualSetpoint   := Scale(awData[308], 0.01);
+rMotorCurrent     := Scale(awData[309], 0.1);
+rDcLinkVoltage    := Scale(awData[310], 0.1);
+rPower            := UDINT_TO_REAL(U32(312));
+rRemotePressure   := Scale(awData[316], 0.001);
+rElectronicTemp   := Temp(awData[321]);
+rLiquidTemp       := Temp(awData[322]);
+uiSpecificEnergy  := SEL(awData[326] = NA, WORD_TO_UINT(awData[326]), 0);
 udiOperatingHours := U32(327);
 udiPoweredHours   := U32(329);
 udiEnergy         := U32(332);
 udiStarts         := U32(334);
-rRemoteTemp2    := Temp(awData[337]);
-rUserSetpoint   := Scale(awData[338], 0.01);
-rDiffPressure   := Scale(awData[339], 0.001);
-rMaxFlowLimit   := Scale(awData[345], 0.1);
-udiHeatEnergy   := U32(352);
-rHeatPower      := UDINT_TO_REAL(U32(354));
-rHeatDiffTemp   := Scale(awData[356], 0.01);
-rVolume         := UDINT_TO_REAL(U32(357)) * 0.01;
-udiHeatEnergy2  := U32(359);
-rVolume2        := UDINT_TO_REAL(U32(361)) * 0.01;
+rRemoteTemp2      := Temp(awData[337]);
+rUserSetpoint     := Scale(awData[338], 0.01);
+rDiffPressure     := Scale(awData[339], 0.001);
+rMaxFlowLimit     := Scale(awData[345], 0.1);
+udiHeatEnergy     := U32(352);
+rHeatPower        := UDINT_TO_REAL(U32(354));
+rHeatDiffTemp     := Scale(awData[356], 0.01);
+rVolume           := UDINT_TO_REAL(U32(357)) * 0.01;
+udiHeatEnergy2    := U32(359);
+rVolume2          := UDINT_TO_REAL(U32(361)) * 0.01;
 
+// Sammelfehler: Kommunikationsfehler oder falscher Geraetetyp
 xError := xEnable AND (fbCim.xError OR fbStatus.xError OR fbData.xError
                        OR (fbCim.udiOkCount > 0 AND NOT xTypeOk));
 
-// Prozessabbild fuer GVL / Visualisierung
 METHOD GetData : ST_GfMagna3Data
+// Prozessabbild fuer GVL / Visualisierung
 GetData.xOnline        := xOnline;
 GetData.xTypeOk        := xTypeOk;
 GetData.xError         := xError;
@@ -239,8 +298,8 @@ GetData.rVolume        := rVolume;
 GetData.uiSpecificEnergy := uiSpecificEnergy;
 END_METHOD
 
-// TRUE, wenn die Pumpe fuer das Register einen Wert liefert (nicht 16#FFFF)
 METHOD IsAvailable : BOOL
+// TRUE, wenn die Pumpe fuer das Register einen Wert liefert (nicht 16#FFFF)
 VAR_INPUT
     uiReg : UINT;      // Registernummer laut Profil, z. B. 322
 END_VAR
@@ -251,16 +310,16 @@ ELSIF uiReg >= 301 AND uiReg <= 362 THEN
 END_IF
 END_METHOD
 
-// Telegrammadresse aus der Registernummer des Profils
 METHOD PRIVATE RegAdr : UINT
+// Telegrammadresse aus der Registernummer des Profils
 VAR_INPUT
     uiReg : UINT;
 END_VAR
 RegAdr := INT_TO_UINT(UINT_TO_INT(uiReg) - 1 + iAddrOffset);
 END_METHOD
 
-// 16-Bit-Wert skalieren, 16#FFFF -> 0
 METHOD PRIVATE Scale : REAL
+// 16-Bit-Wert skalieren, 16#FFFF -> 0
 VAR_INPUT
     wRaw   : WORD;
     rFactor: REAL;
@@ -272,8 +331,8 @@ ELSE
 END_IF
 END_METHOD
 
-// Temperatur 0,01 K -> Grad C, 16#FFFF -> 0
 METHOD PRIVATE Temp : REAL
+// Temperatur 0,01 K -> Grad C, 16#FFFF -> 0
 VAR_INPUT
     wRaw : WORD;
 END_VAR
@@ -284,8 +343,8 @@ ELSE
 END_IF
 END_METHOD
 
-// 32-Bit-Wert aus HI (uiReg) und LO (uiReg + 1), nicht verfuegbar -> 0
 METHOD PRIVATE U32 : UDINT
+// 32-Bit-Wert aus HI (uiReg) und LO (uiReg + 1), nicht verfuegbar -> 0
 VAR_INPUT
     uiReg : UINT;      // Register mit dem HI-Wort
 END_VAR
