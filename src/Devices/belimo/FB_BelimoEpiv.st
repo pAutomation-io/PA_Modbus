@@ -1,9 +1,31 @@
-// Belimo 2-Weg-EPIV (elektronisch druckunabhaengiges Ventil) mit Modbus RTU, Firmware 3.x:
-// EP..R+MOD, EP..F+MOD.
-// Grundlage: Belimo Modbus Interface Description "2-way EPIV", V3.08.
-// Antriebstyp Register 4 = 2 (VAV/EPIV). Sollwert 0..Max, Durchfluss in l/min.
-// Fuer die Geraete mit Firmware 4.x (EP..R2+BAC) gilt eine andere Registerbeschreibung.
 FUNCTION_BLOCK FB_BelimoEpiv EXTENDS FB_BelimoActuatorBase
+(*####################################################################################################################
+Erstellt durch:
+
+pAutomation.io
+Jens Pasch
+
+Bibliothek:		PA_Modbus_Belimo (Namespace PAMBB), benoetigt PA_Modbus (PAMB)
+Baustein:		FB_BelimoEpiv
+Lizenz:			Apache 2.0
+
+Compiler Version:	3.5.22.30
+
+Beschreibung:
+Belimo 2-Weg-EPIV (elektronisch druckunabhaengiges Ventil) mit Modbus RTU, Firmware 3.x:
+EP..R+MOD, EP..F+MOD.
+Grundlage: Belimo Modbus Interface Description "2-way EPIV", V3.08.
+Antriebstyp Register 4 = 2 (VAV/EPIV). Sollwert 0..Max, Durchfluss in l/min.
+Fuer die Geraete mit Firmware 4.x (EP..R2+BAC) gilt eine andere Registerbeschreibung.
+
+------Revisionsanzeiger------
+
+Version			Datum			Verantwortlicher								Bemerkung
+******************************************************************************************************************************************************************
+
+1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+
+####################################################################################################################*)
 VAR_INPUT
     stConfig : ST_BelimoEpivCfg;          // schreiben mit Flanke xWriteConfig
 END_VAR
@@ -21,8 +43,12 @@ VAR
     awNom   : ARRAY[0..3] OF WORD;        // Register 111..114
     uiReg   : UINT;
 END_VAR
+
+// Geraeteparameter fuer die Basis (Typpruefung, Befehl, Stoermaske, Zwangssteuerung)
 eTypeA := E_BelimoActuatorType.VAV_EPIV;
 eTypeB := E_BelimoActuatorType.VAV_EPIV;
+
+// Konfigurationsliste: Index, Registernummer, Sollwert. Geschrieben wird nur auf Flanke xWriteConfig
 CfgSet(1, 107, PctToReg(stConfig.rMax));
 CfgSet(2, 108, INT_TO_UINT(stConfig.eSensorType));
 CfgSet(3, 109, INT_TO_UINT(stConfig.eBusFailPos));
@@ -36,8 +62,11 @@ uiReg := SEL(stConfig.xFailSafe, 0, 190);
 CfgSet(8, uiReg, stConfig.uiFsBridging);
 uiReg := SEL(stConfig.xFailSafe, 0, 191);
 CfgSet(9, uiReg, PctToReg(stConfig.rFsPosition));
+
+// Basis aufrufen (Service-Register, Konfigurationsablauf, gemeinsame Schreib- und Lesezugriffe)
 SUPER^();
 
+// Gelesene Ist-Konfiguration in Anwendereinheiten zurueckrechnen
 stConfigActual.rMax            := UINT_TO_REAL(CfgAct(1)) * 0.01;
 stConfigActual.eSensorType     := UINT_TO_INT(CfgAct(2));
 stConfigActual.eBusFailPos     := UINT_TO_INT(CfgAct(3));
@@ -50,25 +79,38 @@ stConfigActual.xFailSafe       := stConfig.xFailSafe;
 stConfigActual.uiFsBridging    := CfgAct(8);
 stConfigActual.rFsPosition     := UINT_TO_REAL(CfgAct(9)) * 0.01;
 
+// Rohwerte uebernehmen und skalieren
 IF fbOp.udiOkCount > 0 THEN
     rRelFlow      := RegToPct(awOp[7]);
     uiAbsFlowLmin := WORD_TO_UINT(awOp[8]);
     rAbsFlow      := Flow32(wLow := awOp[11], wHigh := awOp[12]);
 END_IF
 
-fbNom(itfMaster := itfMaster, xEnable := xEnable AND xTypeOk, anyValue := awNom, byUnitId := byUnitId,
-      uiAddress := RegAdr(111), eDataType := PAMB.E_MbDataType.WORD_,
-      eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := T#60S);
+// Register 111..114 lesen (zyklisch)
+fbNom(
+    itfMaster := itfMaster,
+    xEnable   := xEnable AND xTypeOk,
+    anyValue  := awNom,
+    byUnitId  := byUnitId,
+    uiAddress := RegAdr(111),
+    eDataType := PAMB.E_MbDataType.WORD_,
+    eMode     := PAMB.E_MbMode.READ_CYCLIC,
+    tInterval := T#60S);
+
+// Rohwerte uebernehmen und skalieren
 IF fbNom.udiOkCount > 0 THEN
     uiNomFlowLmin := WORD_TO_UINT(awNom[0]);
     rNomFlow      := Flow32(wLow := awNom[2], wHigh := awNom[3]);
 END_IF
 
+// Sensor 1 nach eingestelltem Fuehlertyp umrechnen
 rSensor1 := SensorValue(wRaw := wSensor1Raw, eType := stConfigActual.eSensorType);
+
+// Sammelfehler: Kommunikationsfehler dieses Bausteins ergaenzen
 xError := xError OR (xEnable AND fbNom.xError);
 
-// Prozessdaten fuer eine GVL
 METHOD GetData : ST_BelimoActuatorData
+// Prozessdaten fuer eine GVL
 GetData.stStatus      := GetStatus();
 GetData.rSetpoint     := rSetpoint;
 GetData.eOverride     := eOverride;

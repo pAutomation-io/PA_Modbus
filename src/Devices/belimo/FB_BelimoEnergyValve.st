@@ -1,17 +1,39 @@
-// Belimo Energy Valve (Thermal Energy Meter mit druckunabhaengigem Regelventil), Modbus RTU,
-// Firmware 4.x: EV..R2+BAC, EV..R2+KBAC.
-// Grundlage: Belimo Modbus Interface description "Energy Valve", V4.2.1.
-// Geraetetyp Register 4 = 4 (Energy Valve / Flow Sensor).
-// Sollwert 0..100 % je nach Regelart (Register 117): Stellung, Durchfluss, Leistung oder Differenzdruck.
-// Register 105 = Bits 0..15 von Register 158/159 (Error State, dwErrorState mit Bits 16..18):
-// 0 keine Kommunikation zum Antrieb, 1 Getriebeausrastung, 2 Antrieb blockiert, 3 Rueckfluss,
-// 4 Durchflusssollwert nicht erreicht, 5 Durchfluss bei geschlossenem Ventil, 6 Durchfluss > V'nom,
-// 7 Messfehler Durchfluss, 8 Fehler Fuehler extern, 9 Fehler Fuehler Ventilkoerper,
-// 10 Kommunikation Sensor, 11 Frostwarnung, 12 Glykol erkannt, 13 Leistungssollwert nicht erreicht,
-// 14 Lebensdauerende Sensor, 15 Bus-Watchdog, 16 kein Differenzdruck, 17 dP-Sollwert nicht erreicht,
-// 18 Mindeststellung aktiv.
-// Als Stoerung (xFaultActive) gelten die Bits 0, 2, 7, 8, 9, 10, 14 und 15.
 FUNCTION_BLOCK FB_BelimoEnergyValve EXTENDS FB_BelimoCtrlBase
+(*####################################################################################################################
+Erstellt durch:
+
+pAutomation.io
+Jens Pasch
+
+Bibliothek:		PA_Modbus_Belimo (Namespace PAMBB), benoetigt PA_Modbus (PAMB)
+Baustein:		FB_BelimoEnergyValve
+Lizenz:			Apache 2.0
+
+Compiler Version:	3.5.22.30
+
+Beschreibung:
+Belimo Energy Valve (Thermal Energy Meter mit druckunabhaengigem Regelventil), Modbus RTU,
+Firmware 4.x: EV..R2+BAC, EV..R2+KBAC.
+Grundlage: Belimo Modbus Interface description "Energy Valve", V4.2.1.
+Geraetetyp Register 4 = 4 (Energy Valve / Flow Sensor).
+Sollwert 0..100 % je nach Regelart (Register 117): Stellung, Durchfluss, Leistung oder Differenzdruck.
+Register 105 = Bits 0..15 von Register 158/159 (Error State, dwErrorState mit Bits 16..18):
+0 keine Kommunikation zum Antrieb, 1 Getriebeausrastung, 2 Antrieb blockiert, 3 Rueckfluss,
+4 Durchflusssollwert nicht erreicht, 5 Durchfluss bei geschlossenem Ventil, 6 Durchfluss > V'nom,
+7 Messfehler Durchfluss, 8 Fehler Fuehler extern, 9 Fehler Fuehler Ventilkoerper,
+10 Kommunikation Sensor, 11 Frostwarnung, 12 Glykol erkannt, 13 Leistungssollwert nicht erreicht,
+14 Lebensdauerende Sensor, 15 Bus-Watchdog, 16 kein Differenzdruck, 17 dP-Sollwert nicht erreicht,
+18 Mindeststellung aktiv.
+Als Stoerung (xFaultActive) gelten die Bits 0, 2, 7, 8, 9, 10, 14 und 15.
+
+------Revisionsanzeiger------
+
+Version			Datum			Verantwortlicher								Bemerkung
+******************************************************************************************************************************************************************
+
+1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+
+####################################################################################################################*)
 VAR_INPUT
     eOverride       : E_BelimoValveOverride := E_BelimoValveOverride.NONE;
     eCommand        : E_BelimoValveCommand := E_BelimoValveCommand.NONE;
@@ -64,6 +86,8 @@ VAR
     fbDt   : PAMB.FB_MbValue;
     uiDtReg: UINT;
 END_VAR
+
+// Geraeteparameter fuer die Basis (Typpruefung, Befehl, Stoermaske, Zwangssteuerung)
 eTypeA      := E_BelimoActuatorType.ENERGY_VALVE;
 eTypeB      := E_BelimoActuatorType.ENERGY_VALVE;
 xCheckType  := TRUE;
@@ -71,6 +95,8 @@ xHasCommand := TRUE;
 wFaultMask  := 16#C795;
 uiOvrValue  := INT_TO_UINT(eOverride);
 uiCmdValue  := INT_TO_UINT(eCommand);
+
+// Konfigurationsliste: Index, Registernummer, Sollwert. Geschrieben wird nur auf Flanke xWriteConfig
 CfgSet(1, 106, PctToReg(stConfig.rVmin));
 CfgSet(2, 107, PctToReg(LIMIT(25.0, stConfig.rVmax, 100.0)));
 CfgSet(3, 109, INT_TO_UINT(stConfig.eBusFail));
@@ -86,8 +112,11 @@ CfgSet(12, 151, stConfig.uiEnergyUnit);
 CfgSet(13, 152, stConfig.uiPressureUnit);
 CfgSet(14, 166, PctToReg(LIMIT(0.5, stConfig.rPmax, 100.0)));
 CfgSet(15, 180, MIN(stConfig.uiDeltaTLimit, 2));
+
+// Basis aufrufen (Service-Register, Konfigurationsablauf, gemeinsame Schreib- und Lesezugriffe)
 SUPER^();
 
+// Gelesene Ist-Konfiguration in Anwendereinheiten zurueckrechnen
 stConfigActual.rVmin            := UINT_TO_REAL(CfgAct(1)) * 0.01;
 stConfigActual.rVmax            := UINT_TO_REAL(CfgAct(2)) * 0.01;
 stConfigActual.eBusFail         := UINT_TO_INT(CfgAct(3));
@@ -104,9 +133,18 @@ stConfigActual.uiPressureUnit   := CfgAct(13);
 stConfigActual.rPmax            := UINT_TO_REAL(CfgAct(14)) * 0.01;
 stConfigActual.uiDeltaTLimit    := CfgAct(15);
 
-fbOp(itfMaster := itfMaster, xEnable := xEnable, anyValue := awOp, byUnitId := byUnitId,
-     uiAddress := RegAdr(1), eDataType := PAMB.E_MbDataType.WORD_,
-     eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := tInterval);
+// Register 1..39 lesen (zyklisch)
+fbOp(
+    itfMaster := itfMaster,
+    xEnable   := xEnable,
+    anyValue  := awOp,
+    byUnitId  := byUnitId,
+    uiAddress := RegAdr(1),
+    eDataType := PAMB.E_MbDataType.WORD_,
+    eMode     := PAMB.E_MbMode.READ_CYCLIC,
+    tInterval := tInterval);
+
+// Rohwerte uebernehmen und skalieren
 IF fbOp.udiOkCount > 0 THEN
     wTypeRaw := awOp[4]; xTypeRead := TRUE;
     rRelPosition    := RegToPct(awOp[5]);
@@ -128,9 +166,18 @@ IF fbOp.udiOkCount > 0 THEN
     rPowerHeating   := Reg32U(awOp[38], awOp[39], 0.1);
 END_IF
 
-fbMeter(itfMaster := itfMaster, xEnable := xEnable AND xTypeOk, anyValue := awMeter, byUnitId := byUnitId,
-        uiAddress := RegAdr(40), eDataType := PAMB.E_MbDataType.WORD_,
-        eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := T#10S);
+// Register 40..77 lesen (zyklisch)
+fbMeter(
+    itfMaster := itfMaster,
+    xEnable   := xEnable AND xTypeOk,
+    anyValue  := awMeter,
+    byUnitId  := byUnitId,
+    uiAddress := RegAdr(40),
+    eDataType := PAMB.E_MbDataType.WORD_,
+    eMode     := PAMB.E_MbMode.READ_CYCLIC,
+    tInterval := T#10S);
+
+// Rohwerte uebernehmen und skalieren
 IF fbMeter.udiOkCount > 0 THEN
     rDeltaTSetpointAct  := RegU16(awMeter[40], 0.01);
     rPressure           := Reg32U(awMeter[48], awMeter[49], 0.01);
@@ -139,40 +186,77 @@ IF fbMeter.udiOkCount > 0 THEN
     udiEnergyHeatingKWh := SHL(WORD_TO_UDINT(awMeter[73]), 16) OR WORD_TO_UDINT(awMeter[72]);
 END_IF
 
+// Sollwert Spreizung fuer den dT-Manager (Register 40, 0,01 K), nur mit xWriteDeltaT
 uiDtReg := REAL_TO_UINT(LIMIT(0.0, rSetpointDeltaT, 55.0) * 100.0);
-fbDt(itfMaster := itfMaster, xEnable := xEnable AND xTypeOk AND xWriteDeltaT, anyValue := uiDtReg,
-     byUnitId := byUnitId, uiAddress := RegAdr(40), eDataType := PAMB.E_MbDataType.UINT_,
-     eMode := PAMB.E_MbMode.WRITE_ON_CHANGE, xExecute := xRewrite);
 
-fbNom(itfMaster := itfMaster, xEnable := xEnable AND xTypeOk, anyValue := awNom, byUnitId := byUnitId,
-      uiAddress := RegAdr(111), eDataType := PAMB.E_MbDataType.WORD_,
-      eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := T#60S);
+// Sollwert Spreizung Register 40 schreiben (bei Aenderung)
+fbDt(
+    itfMaster := itfMaster,
+    xEnable   := xEnable AND xTypeOk AND xWriteDeltaT,
+    anyValue  := uiDtReg,
+    byUnitId  := byUnitId,
+    uiAddress := RegAdr(40),
+    eDataType := PAMB.E_MbDataType.UINT_,
+    eMode     := PAMB.E_MbMode.WRITE_ON_CHANGE,
+    xExecute  := xRewrite);
+
+// Register 111..114 lesen (zyklisch)
+fbNom(
+    itfMaster := itfMaster,
+    xEnable   := xEnable AND xTypeOk,
+    anyValue  := awNom,
+    byUnitId  := byUnitId,
+    uiAddress := RegAdr(111),
+    eDataType := PAMB.E_MbDataType.WORD_,
+    eMode     := PAMB.E_MbMode.READ_CYCLIC,
+    tInterval := T#60S);
+
+// Rohwerte uebernehmen und skalieren
 IF fbNom.udiOkCount > 0 THEN
     rNomFlowLs := RegU16(awNom[111], 0.01);
     rNomFlow   := Reg32U(awNom[113], awNom[114], 0.001);
 END_IF
 
-fbErr(itfMaster := itfMaster, xEnable := xEnable AND xTypeOk, anyValue := awErr, byUnitId := byUnitId,
-      uiAddress := RegAdr(158), eDataType := PAMB.E_MbDataType.WORD_,
-      eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := T#2S);
+// Register 158/159 lesen (zyklisch)
+fbErr(
+    itfMaster := itfMaster,
+    xEnable   := xEnable AND xTypeOk,
+    anyValue  := awErr,
+    byUnitId  := byUnitId,
+    uiAddress := RegAdr(158),
+    eDataType := PAMB.E_MbDataType.WORD_,
+    eMode     := PAMB.E_MbMode.READ_CYCLIC,
+    tInterval := T#2S);
+
+// Error State 158/159 als 32-Bit-Wert (Bits 16..18 nur hier)
 IF fbErr.udiOkCount > 0 AND NOT (awErr[158] = 16#FFFF AND awErr[159] = 16#FFFF) THEN
     dwErrorState := SHL(WORD_TO_DWORD(awErr[159]), 16) OR WORD_TO_DWORD(awErr[158]);
 END_IF
 
-fbSta(itfMaster := itfMaster, xEnable := xEnable AND xTypeOk, anyValue := awSta, byUnitId := byUnitId,
-      uiAddress := RegAdr(181), eDataType := PAMB.E_MbDataType.WORD_,
-      eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := T#10S);
+// Register 181..183 lesen (zyklisch)
+fbSta(
+    itfMaster := itfMaster,
+    xEnable   := xEnable AND xTypeOk,
+    anyValue  := awSta,
+    byUnitId  := byUnitId,
+    uiAddress := RegAdr(181),
+    eDataType := PAMB.E_MbDataType.WORD_,
+    eMode     := PAMB.E_MbMode.READ_CYCLIC,
+    tInterval := T#10S);
+
+// Rohwerte uebernehmen und skalieren
 IF fbSta.udiOkCount > 0 THEN
     uiDeltaTStatus   := WORD_TO_UINT(awSta[181]);
     uiDpSensorStatus := WORD_TO_UINT(awSta[182]);
     uiDpCtrlStatus   := WORD_TO_UINT(awSta[183]);
 END_IF
 
+// Sammelfehler: Kommunikationsfehler dieses Bausteins ergaenzen
 xError := xError OR (xEnable AND (fbOp.xError OR fbMeter.xError OR fbNom.xError OR fbErr.xError
                      OR fbSta.xError OR (xWriteDeltaT AND fbDt.xError)));
 
-// Prozessdaten fuer eine GVL
 METHOD GetData : ST_BelimoValveData
+// Prozessdaten fuer eine GVL
 GetData := GetValveData();
 GetData.uiOverride   := INT_TO_UINT(eOverride);
 GetData.rRelPosition := rRelPosition;
