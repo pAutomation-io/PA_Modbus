@@ -1,8 +1,30 @@
-// romod 8AI (5308): 8 Analogeingaenge, Fuehlertyp je Kanal einstellbar (E_RomodAiSensor).
-// R501..R508 Messwerte (vorzeichenbehaftet). Fuehlertyp und Delta stehen in stConfig
-// (Schreiben mit Flanke xWriteConfig, liegen im EEPROM).
-// ACHTUNG: An einen Eingang, der auf Widerstandsfuehler steht, keinen aktiven 0..10-V-Fuehler anschliessen.
 FUNCTION_BLOCK FB_Romod8AI EXTENDS FB_RomodBase
+(*####################################################################################################################
+Erstellt durch:
+
+pAutomation.io
+Jens Pasch
+
+Bibliothek:		PA_Modbus_Romutec (Namespace PAMBR), benoetigt PA_Modbus (PAMB)
+Baustein:		FB_Romod8AI
+Lizenz:			Apache 2.0
+
+Compiler Version:	3.5.22.30
+
+Beschreibung:
+romod 8AI (5308): 8 Analogeingaenge, Fuehlertyp je Kanal einstellbar (E_RomodAiSensor).
+R501..R508 Messwerte (vorzeichenbehaftet). Fuehlertyp und Delta stehen in stConfig
+(Schreiben mit Flanke xWriteConfig, liegen im EEPROM).
+ACHTUNG: An einen Eingang, der auf Widerstandsfuehler steht, keinen aktiven 0..10-V-Fuehler anschliessen.
+
+------Revisionsanzeiger------
+
+Version			Datum			Verantwortlicher								Bemerkung
+******************************************************************************************************************************************************************
+
+1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+
+####################################################################################################################*)
 VAR_INPUT
     stConfig : ST_Romod8AICfg;                    // z. B. stConfig.aeSensor[1] := E_RomodAiSensor.PT1000
 END_VAR
@@ -16,23 +38,39 @@ VAR
     fbRaw : PAMB.FB_MbValue;
     i     : INT;
 END_VAR
+
+// Geraeteparameter fuer die Basis (erwarteter Modultyp)
 uiTypeA := 5308;
 uiTypeB := 5308;
+
+// Konfigurationsliste: Fuehlertyp und Delta je Kanal. Geschrieben wird nur auf Flanke xWriteConfig
 FOR i := 1 TO 8 DO
     CfgSet(INT_TO_UINT(3 + i),  INT_TO_UINT(1500 + i), INT_TO_UINT(stConfig.aeSensor[i]));
     CfgSet(INT_TO_UINT(11 + i), INT_TO_UINT(1590 + i), INT_TO_UINT(stConfig.aiDelta[i]));
 END_FOR
+
+// Basis aufrufen (Typ, Firmware, Lampentest, Konfigurationsablauf)
 SUPER^();
+
+// Gelesene Ist-Konfiguration zurueckgeben, Fuehlertyp fuer die Skalierung merken
 FOR i := 1 TO 8 DO
     stConfigActual.aeSensor[i] := UINT_TO_INT(CfgAct(INT_TO_UINT(3 + i)));
     stConfigActual.aiDelta[i]  := UINT_TO_INT(CfgAct(INT_TO_UINT(11 + i)));
     aeSensor[i] := stConfigActual.aeSensor[i];
 END_FOR
 
-fbRaw(itfMaster := itfMaster, xEnable := xEnable, anyValue := aiRaw, byUnitId := byUnitId,
-      uiAddress := RegAdr(501), eDataType := PAMB.E_MbDataType.INT_,
-      eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := tInterval);
+// Messwerte R501..R508 lesen (zyklisch)
+fbRaw(
+    itfMaster := itfMaster,
+    xEnable   := xEnable,
+    anyValue  := aiRaw,
+    byUnitId  := byUnitId,
+    uiAddress := RegAdr(501),
+    eDataType := PAMB.E_MbDataType.INT_,
+    eMode     := PAMB.E_MbMode.READ_CYCLIC,
+    tInterval := tInterval);
 
+// Rohwerte nach eingestelltem Fuehlertyp skalieren
 FOR i := 1 TO 8 DO
     CASE aeSensor[i] OF
     E_RomodAiSensor.VOLT_0_10:
@@ -50,5 +88,6 @@ FOR i := 1 TO 8 DO
     END_CASE
 END_FOR
 
+// Sammelfehler: Kommunikationsfehler dieses Bausteins ergaenzen
 xError := xError OR (xEnable AND fbRaw.xError);
 END_FUNCTION_BLOCK
