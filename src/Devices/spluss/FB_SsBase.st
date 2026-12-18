@@ -5,40 +5,51 @@
 // Telegrammadresse = Register - uiRegBase + iAddrOffset.
 // Schreibwerte werden bei Aenderung geschrieben und zusaetzlich neu, sobald das Geraet (wieder) antwortet
 // und danach alle tResend. Viele S+S-Werte (z. B. k-Faktor) liegen nur im fluechtigen Speicher.
-// Ablauf in der Ableitung: SUPER^(); Wert-Bausteine aufrufen; Track(je weiterer Baustein); zuletzt SetOnline(Hauptabfrage).
+//
+// Die Ein- und Ausgaenge (itfMaster, xEnable, byUnitId, tInterval, iAddrOffset, tResend, xOnline, xError, eError)
+// stehen in jedem Geraetebaustein selbst, damit sie in FUP/CFC als Anschluss an der Box erscheinen
+// (geerbte Ein-/Ausgaenge zeigt der grafische Editor nicht an).
+// Ablauf in der Ableitung: CopyIn(); SUPER^(); Wert-Bausteine aufrufen; Track(je weiterer Baustein);
+// SetOnline(Hauptabfrage); Ausgaenge aus xBaseOnline/xBaseError/eBaseError uebernehmen.
 FUNCTION_BLOCK FB_SsBase
-VAR_INPUT
-    itfMaster   : PAMB.I_MbMaster;     // Kopf (RTU oder TCP-Gateway)
-    xEnable     : BOOL := TRUE;
-    byUnitId    : BYTE := 1;           // Adresse am DIP-Schalter bzw. im Menue (1..247)
-    tInterval   : TIME := T#2S;        // Abfragezyklus der Messwerte (S+S filtert intern 1 s .. 32 s)
-    iAddrOffset : INT := 0;            // Korrektur, falls Werte um ein Register verschoben ankommen (+1 / -1)
-    tResend     : TIME := T#10M;       // Schreibwerte zyklisch neu senden, T#0S = nur bei Wiederkehr
-END_VAR
-VAR_OUTPUT
-    xOnline : BOOL;                    // Geraet antwortet auf die zyklische Abfrage
-    xError  : BOOL;                    // Fehler bei Lesen oder Schreiben
-    eError  : PAMB.E_MbError;          // letzter Fehler (erster fehlerhafter Baustein im Zyklus)
-END_VAR
 VAR
-    uiRegBase  : UINT := 1;            // 1 = Zaehlung ab 1 (3x0001), 0 = Offsets ab 0 (RYMASKON, LCD-SHD)
-    xResend    : BOOL;                 // Flanke: alle Schreibwerte neu senden (fuer FB_SsTrigger)
-    xTrue      : BOOL := TRUE;         // Konstante fuer Befehls-Coils
-    rtOnline   : R_TRIG;
-    tonResend  : TON;
-    xErrAcc    : BOOL;
-    eErrAcc    : PAMB.E_MbError;
+    uiRegBase   : UINT := 1;           // 1 = Zaehlung ab 1 (3x0001), 0 = Offsets ab 0 (RYMASKON, LCD-SHD)
+    xResend     : BOOL;                // Flanke: alle Schreibwerte neu senden (fuer FB_SsTrigger)
+    xTrue       : BOOL := TRUE;        // Konstante fuer Befehls-Coils
+    // Kopien der Ein-/Ausgaenge der Ableitung
+    xBaseEnable : BOOL := TRUE;
+    iBaseOffset : INT;
+    tBaseResend : TIME := T#10M;
+    xBaseOnline : BOOL;
+    xBaseError  : BOOL;
+    eBaseError  : PAMB.E_MbError;
+    rtOnline    : R_TRIG;
+    tonResend   : TON;
+    xErrAcc     : BOOL;
+    eErrAcc     : PAMB.E_MbError;
 END_VAR
-rtOnline(CLK := xOnline);
-tonResend(IN := xOnline AND tResend > T#0S AND NOT tonResend.Q, PT := tResend);
+rtOnline(CLK := xBaseOnline);
+tonResend(IN := xBaseOnline AND tBaseResend > T#0S AND NOT tonResend.Q, PT := tBaseResend);
 xResend := rtOnline.Q OR tonResend.Q;
 xErrAcc := FALSE;
 eErrAcc := PAMB.E_MbError.NONE;
 
 // Liefert den gemeinsamen Status fuer GVL / Visualisierung
 METHOD GetStatus : ST_SsStatus
-GetStatus.xOnline := xOnline;
-GetStatus.xError  := xError;
+GetStatus.xOnline := xBaseOnline;
+GetStatus.xError  := xBaseError;
+END_METHOD
+
+// Eingaenge der Ableitung uebernehmen (vor SUPER^() aufrufen)
+METHOD PROTECTED CopyIn
+VAR_INPUT
+    xEnable     : BOOL;
+    iAddrOffset : INT;
+    tResend     : TIME;
+END_VAR
+xBaseEnable := xEnable;
+iBaseOffset := iAddrOffset;
+tBaseResend := tResend;
 END_METHOD
 
 // Telegrammadresse aus der Registernummer der S+S-Anleitung (ohne Praefix 3x/4x/1x/0x)
@@ -46,7 +57,7 @@ METHOD PROTECTED RegAdr : UINT
 VAR_INPUT
     uiReg : UINT;
 END_VAR
-RegAdr := INT_TO_UINT(UINT_TO_INT(uiReg) - UINT_TO_INT(uiRegBase) + iAddrOffset);
+RegAdr := INT_TO_UINT(UINT_TO_INT(uiReg) - UINT_TO_INT(uiRegBase) + iBaseOffset);
 END_METHOD
 
 // Rohwert mit Faktor skalieren
@@ -58,15 +69,15 @@ END_VAR
 Scale := INT_TO_REAL(iRaw) * rFactor;
 END_METHOD
 
-// Hauptabfrage auswerten (bestimmt xOnline), am Ende des Zyklus nach allen anderen Bausteinen aufrufen
+// Hauptabfrage auswerten (bestimmt Online), am Ende des Zyklus nach allen anderen Bausteinen aufrufen
 METHOD PROTECTED SetOnline
 VAR_IN_OUT
     fbMain : PAMB.FB_MbValue;
 END_VAR
-xOnline := xEnable AND fbMain.udiOkCount > 0 AND NOT fbMain.xError;
+xBaseOnline := xBaseEnable AND fbMain.udiOkCount > 0 AND NOT fbMain.xError;
 Track(fbMain);
-xError := xEnable AND xErrAcc;
-eError := eErrAcc;
+xBaseError := xBaseEnable AND xErrAcc;
+eBaseError := eErrAcc;
 END_METHOD
 
 // Fehler eines weiteren Bausteins einsammeln (vor SetOnline aufrufen)

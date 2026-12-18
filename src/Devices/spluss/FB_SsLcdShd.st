@@ -5,6 +5,19 @@
 //          0008 Wert in Displayeinheit (Mantisse), 0009 Exponent (-4..+4), 0010 Displayeinheit
 // Die Displayeinstellungen (4x0021..4x0034) werden am Geraet bzw. mit einem Modbus-Werkzeug gesetzt.
 FUNCTION_BLOCK FB_SsLcdShd EXTENDS FB_SsBase
+VAR_INPUT
+    itfMaster   : PAMB.I_MbMaster;     // Kopf (RTU oder TCP-Gateway)
+    xEnable     : BOOL := TRUE;
+    byUnitId    : BYTE := 1;           // Adresse am DIP-Schalter bzw. im Menue (1..247)
+    tInterval   : TIME := T#2S;        // Abfragezyklus der Messwerte
+    iAddrOffset : INT := 0;            // Korrektur, falls Werte um ein Register verschoben ankommen (+1 / -1)
+    tResend     : TIME := T#10M;       // Schreibwerte zyklisch neu senden, T#0S = nur bei Wiederkehr
+END_VAR
+VAR_OUTPUT
+    xOnline : BOOL;                    // Geraet antwortet auf die zyklische Abfrage
+    xError  : BOOL;                    // Fehler bei Lesen oder Schreiben
+    eError  : PAMB.E_MbError;          // letzter Fehler
+END_VAR
 VAR_OUTPUT
     iDeviceCode   : INT;    // Geraetecode
     rInputVoltage : REAL;   // Messwert der Eingangsgroesse [V]
@@ -23,6 +36,7 @@ VAR
     i    : INT;
 END_VAR
 uiRegBase := 0;
+CopyIn(xEnable := xEnable, iAddrOffset := iAddrOffset, tResend := tResend);
 SUPER^();
 fbIr(itfMaster := itfMaster, xEnable := xEnable, anyValue := aiRaw, byUnitId := byUnitId,
      eArea := PAMB.E_MbArea.INPUT_REGISTER, uiAddress := RegAdr(0), eDataType := PAMB.E_MbDataType.INT_,
@@ -49,4 +63,5 @@ END_IF
 iDisplayUnit := aiRaw[10];
 
 SetOnline(fbIr);
+xOnline := xBaseOnline; xError := xBaseError; eError := eBaseError;
 END_FUNCTION_BLOCK
