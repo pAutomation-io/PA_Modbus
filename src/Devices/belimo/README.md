@@ -20,7 +20,7 @@ Die Datenblätter selbst liegen nicht im Repo.
 | `FB_BelimoCQ` | Zonenventil-Antriebe CQ24A-BAC, CV24A-BAC | C..24A-BAC V1.07 |
 | `FB_BelimoVru` | VAV-Universal VRU-D3-BAC, VRU-M1-BAC, VRU-M1R-BAC | VRU..-..BAC V1.4 |
 
-Alle Bausteine sind nach der Doku erstellt und noch nicht übersetzt und nicht an der Hardware getestet.
+Alle Bausteine sind nach der Doku erstellt und am 18.12. in CODESYS fehlerfrei übersetzt (mit PA_Modbus), aber noch nicht an der Hardware getestet.
 
 ## Aufbau
 
