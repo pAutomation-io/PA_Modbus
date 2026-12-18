@@ -1,13 +1,35 @@
-// Belimo VAV-Universal-Regler mit Modbus RTU: VRU-D3-BAC, VRU-M1-BAC, VRU-M1R-BAC.
-// Grundlage: Belimo Interface description "VRU..-..BAC / VAV-Universal", V1.4.
-// Je nach Anwendung (Register 125: 0 Volumenstrom, 1 Druck, 2 Raumdruck, 3 nur Messung) sind
-// einzelne Register inaktiv (65535), sie werden dann als 0 ausgegeben.
-// Register 4 kann ohne lokalen Antrieb inaktiv sein, deshalb ohne Typpruefung.
-// Register 105 Bitbelegung: 4 Fehler dP-Sensor, 6 Volumenstrom nicht erreicht, 8 interne Aktivitaet,
-// 9 Getriebeausrastung, 10 Bus-Watchdog, 11 Antrieb passt nicht zur Anwendung,
-// 12 Drucksensor falsch angeschlossen, 13 Drucksollwert nicht erreicht, 14 dP ausserhalb Messbereich.
-// Als Stoerung (xFaultActive) gelten die Bits 4, 10, 11, 12 und 14.
 FUNCTION_BLOCK FB_BelimoVru EXTENDS FB_BelimoCtrlBase
+(*####################################################################################################################
+Erstellt durch:
+
+pAutomation.io
+Jens Pasch
+
+Bibliothek:		PA_Modbus_Belimo (Namespace PAMBB), benoetigt PA_Modbus (PAMB)
+Baustein:		FB_BelimoVru
+Lizenz:			Apache 2.0
+
+Compiler Version:	3.5.22.30
+
+Beschreibung:
+Belimo VAV-Universal-Regler mit Modbus RTU: VRU-D3-BAC, VRU-M1-BAC, VRU-M1R-BAC.
+Grundlage: Belimo Interface description "VRU..-..BAC / VAV-Universal", V1.4.
+Je nach Anwendung (Register 125: 0 Volumenstrom, 1 Druck, 2 Raumdruck, 3 nur Messung) sind
+einzelne Register inaktiv (65535), sie werden dann als 0 ausgegeben.
+Register 4 kann ohne lokalen Antrieb inaktiv sein, deshalb ohne Typpruefung.
+Register 105 Bitbelegung: 4 Fehler dP-Sensor, 6 Volumenstrom nicht erreicht, 8 interne Aktivitaet,
+9 Getriebeausrastung, 10 Bus-Watchdog, 11 Antrieb passt nicht zur Anwendung,
+12 Drucksensor falsch angeschlossen, 13 Drucksollwert nicht erreicht, 14 dP ausserhalb Messbereich.
+Als Stoerung (xFaultActive) gelten die Bits 4, 10, 11, 12 und 14.
+
+------Revisionsanzeiger------
+
+Version			Datum			Verantwortlicher								Bemerkung
+******************************************************************************************************************************************************************
+
+1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+
+####################################################################################################################*)
 VAR_INPUT
     eOverride : E_BelimoVruOverride := E_BelimoVruOverride.NONE;
     eCommand  : E_BelimoCommand := E_BelimoCommand.NONE;    // ADAPTION, TEST, SYNC
@@ -41,11 +63,15 @@ VAR
     awNom : ARRAY[111..129] OF WORD;      // Register 111..129
     uiReg : UINT;
 END_VAR
+
+// Geraeteparameter fuer die Basis (Typpruefung, Befehl, Stoermaske, Zwangssteuerung)
 xCheckType  := FALSE;
 xHasCommand := TRUE;
 wFaultMask  := 16#5C10;
 uiOvrValue  := INT_TO_UINT(eOverride);
 uiCmdValue  := INT_TO_UINT(eCommand);
+
+// Konfigurationsliste: Index, Registernummer, Sollwert. Geschrieben wird nur auf Flanke xWriteConfig
 CfgSet(1, 106, PctToReg(stConfig.rMin));
 CfgSet(2, 107, PctToReg(LIMIT(20.0, stConfig.rMax, 100.0)));
 CfgSet(3, 108, stConfig.uiSensor1Type);
@@ -57,8 +83,11 @@ uiReg := SEL(stConfig.xWriteOpMode, 0, 120);
 CfgSet(8, uiReg, stConfig.uiOpMode);
 CfgSet(9, 126, MIN(stConfig.uiAltitude, 3000));
 CfgSet(10, 146, stConfig.uiPressureUnit);
+
+// Basis aufrufen (Service-Register, Konfigurationsablauf, gemeinsame Schreib- und Lesezugriffe)
 SUPER^();
 
+// Gelesene Ist-Konfiguration in Anwendereinheiten zurueckrechnen
 stConfigActual.rMin            := UINT_TO_REAL(CfgAct(1)) * 0.01;
 stConfigActual.rMax            := UINT_TO_REAL(CfgAct(2)) * 0.01;
 stConfigActual.uiSensor1Type   := CfgAct(3);
@@ -71,9 +100,18 @@ stConfigActual.uiOpMode        := CfgAct(8);
 stConfigActual.uiAltitude      := CfgAct(9);
 stConfigActual.uiPressureUnit  := CfgAct(10);
 
-fbOp(itfMaster := itfMaster, xEnable := xEnable, anyValue := awOp, byUnitId := byUnitId,
-     uiAddress := RegAdr(1), eDataType := PAMB.E_MbDataType.WORD_,
-     eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := tInterval);
+// Register 1..13 lesen (zyklisch)
+fbOp(
+    itfMaster := itfMaster,
+    xEnable   := xEnable,
+    anyValue  := awOp,
+    byUnitId  := byUnitId,
+    uiAddress := RegAdr(1),
+    eDataType := PAMB.E_MbDataType.WORD_,
+    eMode     := PAMB.E_MbMode.READ_CYCLIC,
+    tInterval := tInterval);
+
+// Rohwerte uebernehmen und skalieren
 IF fbOp.udiOkCount > 0 THEN
     wTypeRaw := awOp[4]; xTypeRead := TRUE;
     rRelPosition    := RegToPct(awOp[5]);
@@ -85,9 +123,18 @@ IF fbOp.udiOkCount > 0 THEN
     rAnalogSetpoint := RegToPct(awOp[13]);
 END_IF
 
-fbDp(itfMaster := itfMaster, xEnable := xEnable, anyValue := awDp, byUnitId := byUnitId,
-     uiAddress := RegAdr(51), eDataType := PAMB.E_MbDataType.WORD_,
-     eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := tInterval);
+// Register 51..55 lesen (zyklisch)
+fbDp(
+    itfMaster := itfMaster,
+    xEnable   := xEnable,
+    anyValue  := awDp,
+    byUnitId  := byUnitId,
+    uiAddress := RegAdr(51),
+    eDataType := PAMB.E_MbDataType.WORD_,
+    eMode     := PAMB.E_MbMode.READ_CYCLIC,
+    tInterval := tInterval);
+
+// Differenzdruck (vorzeichenbehaftet), inaktiv bei Volumenstromanwendung
 IF fbDp.udiOkCount > 0 THEN
     rRelPressure   := RegS16(awDp[51], 0.01);
     rAbsPressurePa := RegS16(awDp[52], 0.1);
@@ -98,9 +145,18 @@ IF fbDp.udiOkCount > 0 THEN
     END_IF
 END_IF
 
-fbNom(itfMaster := itfMaster, xEnable := xEnable, anyValue := awNom, byUnitId := byUnitId,
-      uiAddress := RegAdr(111), eDataType := PAMB.E_MbDataType.WORD_,
-      eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := T#60S);
+// Register 111..129 lesen (zyklisch)
+fbNom(
+    itfMaster := itfMaster,
+    xEnable   := xEnable,
+    anyValue  := awNom,
+    byUnitId  := byUnitId,
+    uiAddress := RegAdr(111),
+    eDataType := PAMB.E_MbDataType.WORD_,
+    eMode     := PAMB.E_MbMode.READ_CYCLIC,
+    tInterval := T#60S);
+
+// Rohwerte uebernehmen und skalieren
 IF fbNom.udiOkCount > 0 THEN
     uiNomFlowM3h   := SEL(awNom[111] = 16#FFFF, WORD_TO_UINT(awNom[111]), 0);
     rNomFlow       := Reg32U(awNom[113], awNom[114], 0.001);
@@ -110,10 +166,11 @@ IF fbNom.udiOkCount > 0 THEN
     rNomPressurePa := RegU16(awNom[129], 0.1);
 END_IF
 
+// Sammelfehler: Kommunikationsfehler dieses Bausteins ergaenzen
 xError := xError OR (xEnable AND (fbOp.xError OR fbDp.xError OR fbNom.xError));
 
-// Prozessdaten fuer eine GVL (rRelFlow = Druck in %, wenn Anwendung Druck oder Raumdruck)
 METHOD GetData : ST_BelimoValveData
+// Prozessdaten fuer eine GVL (rRelFlow = Druck in %, wenn Anwendung Druck oder Raumdruck)
 GetData := GetValveData();
 GetData.uiOverride   := INT_TO_UINT(eOverride);
 GetData.rRelPosition := rRelPosition;

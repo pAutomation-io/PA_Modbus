@@ -1,13 +1,35 @@
-// Belimo 2-Weg-EPIV (elektronisch druckunabhaengiges Ventil) mit Modbus RTU, Firmware 4.x:
-// EP..R2+BAC, EP..R2+KBAC.
-// Grundlage: Belimo Modbus Interface Description "2-way EPIV", V4.2.
-// Geraetetyp Register 4 = 2 (VAV/EPIV). Sollwert 0..100 % bezogen auf V'min..V'max bzw. Stellung.
-// Register 105 Bitbelegung: 0 keine Kommunikation zum Antrieb, 1 Getriebeausrastung,
-// 2 Antrieb blockiert, 3 Rueckfluss, 4 Sollwert nicht erreicht, 5 Durchfluss bei geschlossenem Ventil,
-// 6 Durchfluss > V'nom, 7 Messfehler Durchfluss, 9 Temperaturfuehler Ventilkoerper,
-// 10 Kommunikation Sensor, 11 Frostwarnung, 12 Glykol erkannt, 15 Bus-Watchdog ausgeloest.
-// Als Stoerung (xFaultActive) gelten die Bits 0, 2, 7, 9, 10 und 15.
 FUNCTION_BLOCK FB_BelimoEpivV4 EXTENDS FB_BelimoCtrlBase
+(*####################################################################################################################
+Erstellt durch:
+
+pAutomation.io
+Jens Pasch
+
+Bibliothek:		PA_Modbus_Belimo (Namespace PAMBB), benoetigt PA_Modbus (PAMB)
+Baustein:		FB_BelimoEpivV4
+Lizenz:			Apache 2.0
+
+Compiler Version:	3.5.22.30
+
+Beschreibung:
+Belimo 2-Weg-EPIV (elektronisch druckunabhaengiges Ventil) mit Modbus RTU, Firmware 4.x:
+EP..R2+BAC, EP..R2+KBAC.
+Grundlage: Belimo Modbus Interface Description "2-way EPIV", V4.2.
+Geraetetyp Register 4 = 2 (VAV/EPIV). Sollwert 0..100 % bezogen auf V'min..V'max bzw. Stellung.
+Register 105 Bitbelegung: 0 keine Kommunikation zum Antrieb, 1 Getriebeausrastung,
+2 Antrieb blockiert, 3 Rueckfluss, 4 Sollwert nicht erreicht, 5 Durchfluss bei geschlossenem Ventil,
+6 Durchfluss > V'nom, 7 Messfehler Durchfluss, 9 Temperaturfuehler Ventilkoerper,
+10 Kommunikation Sensor, 11 Frostwarnung, 12 Glykol erkannt, 15 Bus-Watchdog ausgeloest.
+Als Stoerung (xFaultActive) gelten die Bits 0, 2, 7, 9, 10 und 15.
+
+------Revisionsanzeiger------
+
+Version			Datum			Verantwortlicher								Bemerkung
+******************************************************************************************************************************************************************
+
+1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+
+####################################################################################################################*)
 VAR_INPUT
     eOverride : E_BelimoValveOverride := E_BelimoValveOverride.NONE;
     eCommand  : E_BelimoValveCommand := E_BelimoValveCommand.NONE;
@@ -39,6 +61,8 @@ VAR
     fbNom : PAMB.FB_MbValue;
     awNom : ARRAY[111..114] OF WORD;      // Register 111..114
 END_VAR
+
+// Geraeteparameter fuer die Basis (Typpruefung, Befehl, Stoermaske, Zwangssteuerung)
 eTypeA      := E_BelimoActuatorType.VAV_EPIV;
 eTypeB      := E_BelimoActuatorType.VAV_EPIV;
 xCheckType  := TRUE;
@@ -46,6 +70,8 @@ xHasCommand := TRUE;
 wFaultMask  := 16#8685;
 uiOvrValue  := INT_TO_UINT(eOverride);
 uiCmdValue  := INT_TO_UINT(eCommand);
+
+// Konfigurationsliste: Index, Registernummer, Sollwert. Geschrieben wird nur auf Flanke xWriteConfig
 CfgSet(1, 106, PctToReg(stConfig.rVmin));
 CfgSet(2, 107, PctToReg(LIMIT(25.0, stConfig.rVmax, 100.0)));
 CfgSet(3, 109, INT_TO_UINT(stConfig.eBusFail));
@@ -55,8 +81,11 @@ CfgSet(6, 119, INT_TO_UINT(stConfig.eSetpointSource));
 CfgSet(7, 121, stConfig.uiSensor1Type);
 CfgSet(8, 148, INT_TO_UINT(stConfig.eFlowUnit));
 CfgSet(9, 150, INT_TO_UINT(stConfig.eVolumeUnit));
+
+// Basis aufrufen (Service-Register, Konfigurationsablauf, gemeinsame Schreib- und Lesezugriffe)
 SUPER^();
 
+// Gelesene Ist-Konfiguration in Anwendereinheiten zurueckrechnen
 stConfigActual.rVmin           := UINT_TO_REAL(CfgAct(1)) * 0.01;
 stConfigActual.rVmax           := UINT_TO_REAL(CfgAct(2)) * 0.01;
 stConfigActual.eBusFail        := UINT_TO_INT(CfgAct(3));
@@ -67,9 +96,18 @@ stConfigActual.uiSensor1Type   := CfgAct(7);
 stConfigActual.eFlowUnit       := UINT_TO_INT(CfgAct(8));
 stConfigActual.eVolumeUnit     := UINT_TO_INT(CfgAct(9));
 
-fbOp(itfMaster := itfMaster, xEnable := xEnable, anyValue := awOp, byUnitId := byUnitId,
-     uiAddress := RegAdr(1), eDataType := PAMB.E_MbDataType.WORD_,
-     eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := tInterval);
+// Register 1..26 lesen (zyklisch)
+fbOp(
+    itfMaster := itfMaster,
+    xEnable   := xEnable,
+    anyValue  := awOp,
+    byUnitId  := byUnitId,
+    uiAddress := RegAdr(1),
+    eDataType := PAMB.E_MbDataType.WORD_,
+    eMode     := PAMB.E_MbMode.READ_CYCLIC,
+    tInterval := tInterval);
+
+// Rohwerte uebernehmen und skalieren
 IF fbOp.udiOkCount > 0 THEN
     wTypeRaw := awOp[4]; xTypeRead := TRUE;
     rRelPosition    := RegToPct(awOp[5]);
@@ -85,26 +123,45 @@ IF fbOp.udiOkCount > 0 THEN
     rGlycol         := RegU16(awOp[26], 0.01);
 END_IF
 
-fbVol(itfMaster := itfMaster, xEnable := xEnable AND xTypeOk, anyValue := awVol, byUnitId := byUnitId,
-      uiAddress := RegAdr(60), eDataType := PAMB.E_MbDataType.WORD_,
-      eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := T#10S);
+// Register 60..65 lesen (zyklisch)
+fbVol(
+    itfMaster := itfMaster,
+    xEnable   := xEnable AND xTypeOk,
+    anyValue  := awVol,
+    byUnitId  := byUnitId,
+    uiAddress := RegAdr(60),
+    eDataType := PAMB.E_MbDataType.WORD_,
+    eMode     := PAMB.E_MbMode.READ_CYCLIC,
+    tInterval := T#10S);
+
+// Rohwerte uebernehmen und skalieren
 IF fbVol.udiOkCount > 0 THEN
     rVolumeM3 := Reg32U(awVol[60], awVol[61], 0.01);
     rVolume   := Reg32U(awVol[64], awVol[65], 1.0);
 END_IF
 
-fbNom(itfMaster := itfMaster, xEnable := xEnable AND xTypeOk, anyValue := awNom, byUnitId := byUnitId,
-      uiAddress := RegAdr(111), eDataType := PAMB.E_MbDataType.WORD_,
-      eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := T#60S);
+// Register 111..114 lesen (zyklisch)
+fbNom(
+    itfMaster := itfMaster,
+    xEnable   := xEnable AND xTypeOk,
+    anyValue  := awNom,
+    byUnitId  := byUnitId,
+    uiAddress := RegAdr(111),
+    eDataType := PAMB.E_MbDataType.WORD_,
+    eMode     := PAMB.E_MbMode.READ_CYCLIC,
+    tInterval := T#60S);
+
+// Rohwerte uebernehmen und skalieren
 IF fbNom.udiOkCount > 0 THEN
     rNomFlowLs := RegU16(awNom[111], 0.01);
     rNomFlow   := Reg32U(awNom[113], awNom[114], 0.001);
 END_IF
 
+// Sammelfehler: Kommunikationsfehler dieses Bausteins ergaenzen
 xError := xError OR (xEnable AND (fbOp.xError OR fbVol.xError OR fbNom.xError));
 
-// Prozessdaten fuer eine GVL
 METHOD GetData : ST_BelimoValveData
+// Prozessdaten fuer eine GVL
 GetData := GetValveData();
 GetData.uiOverride   := INT_TO_UINT(eOverride);
 GetData.rRelPosition := rRelPosition;
