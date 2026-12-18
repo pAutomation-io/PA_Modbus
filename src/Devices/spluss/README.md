@@ -5,7 +5,7 @@ Jede Instanz bekommt den Kopf (`PAMB.FB_MbRtuMaster` oder `PAMB.FB_MbTcpMaster` 
 und die Geräteadresse über `byUnitId`. Die Registerbelegung stammt ausschließlich aus den Bedienungs- und
 Konfigurationsanleitungen von S+S (Nummern in den Kommentaren der Bausteine). Die Anleitungen selbst liegen nicht im Repo.
 
-Stand 18.12.2026: In CODESYS V3.5 SP22 Patch 3 fehlerfrei übersetzt, **nicht an der Hardware getestet.** Die gemeinsamen Anschlüsse (itfMaster, byUnitId, …) stehen in jedem Baustein selbst, damit sie an der FUP/CFC-Box sichtbar sind.
+Stand 18.12.2026: In CODESYS V3.5 SP22 Patch 3 fehlerfrei übersetzt, **nicht an der Hardware getestet.** Die gemeinsamen Anschlüsse (itfMaster, byUnitId, …) stehen in jedem Baustein selbst (direkt an der FUP/CFC-Box).
 
 ## Bausteine
 

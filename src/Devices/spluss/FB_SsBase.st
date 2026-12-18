@@ -7,8 +7,7 @@
 // und danach alle tResend. Viele S+S-Werte (z. B. k-Faktor) liegen nur im fluechtigen Speicher.
 //
 // Die Ein- und Ausgaenge (itfMaster, xEnable, byUnitId, tInterval, iAddrOffset, tResend, xOnline, xError, eError)
-// stehen in jedem Geraetebaustein selbst, damit sie in FUP/CFC als Anschluss an der Box erscheinen
-// (geerbte Ein-/Ausgaenge zeigt der grafische Editor nicht an).
+// stehen in jedem Geraetebaustein selbst (direkt an der FUP/CFC-Box).
 // Ablauf in der Ableitung: CopyIn(); SUPER^(); Wert-Bausteine aufrufen; Track(je weiterer Baustein);
 // SetOnline(Hauptabfrage); Ausgaenge aus xBaseOnline/xBaseError/eBaseError uebernehmen.
 FUNCTION_BLOCK FB_SsBase
