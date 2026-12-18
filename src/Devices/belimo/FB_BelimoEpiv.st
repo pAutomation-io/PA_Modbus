@@ -1,0 +1,79 @@
+// Belimo 2-Weg-EPIV (elektronisch druckunabhaengiges Ventil) mit Modbus RTU, Firmware 3.x:
+// EP..R+MOD, EP..F+MOD.
+// Grundlage: Belimo Modbus Interface Description "2-way EPIV", V3.08.
+// Antriebstyp Register 4 = 2 (VAV/EPIV). Sollwert 0..Max, Durchfluss in l/min.
+// Fuer die Geraete mit Firmware 4.x (EP..R2+BAC) gilt eine andere Registerbeschreibung.
+FUNCTION_BLOCK FB_BelimoEpiv EXTENDS FB_BelimoActuatorBase
+VAR_INPUT
+    stConfig : ST_BelimoEpivCfg;          // schreiben mit Flanke xWriteConfig
+END_VAR
+VAR_OUTPUT
+    rRelFlow       : REAL;                // Durchfluss in % von Vnom (Register 7)
+    uiAbsFlowLmin  : UINT;                // Durchfluss in l/min (Register 8)
+    rAbsFlow       : REAL;                // Durchfluss in der gewaehlten Einheit (Register 11/12)
+    uiNomFlowLmin  : UINT;                // Nenndurchfluss Vnom in l/min (Register 111)
+    rNomFlow       : REAL;                // Vnom in der gewaehlten Einheit (Register 113/114)
+    rSensor1       : REAL;                // Sensor 1 (mV oder 0/1)
+    stConfigActual : ST_BelimoEpivCfg;
+END_VAR
+VAR
+    fbNom   : PAMB.FB_MbValue;
+    awNom   : ARRAY[0..3] OF WORD;        // Register 111..114
+    uiReg   : UINT;
+END_VAR
+eTypeA := E_BelimoActuatorType.VAV_EPIV;
+eTypeB := E_BelimoActuatorType.VAV_EPIV;
+CfgSet(1, 107, PctToReg(stConfig.rMax));
+CfgSet(2, 108, INT_TO_UINT(stConfig.eSensorType));
+CfgSet(3, 109, INT_TO_UINT(stConfig.eBusFailPos));
+CfgSet(4, 110, MIN(stConfig.uiWatchdog, 3600));
+uiReg := SEL(stConfig.xWriteFlowCfg, 0, 117);
+CfgSet(5, uiReg, stConfig.uiControlMode);
+uiReg := SEL(stConfig.xWriteFlowCfg, 0, 118);
+CfgSet(6, uiReg, stConfig.uiFlowUnit);
+CfgSet(7, 119, INT_TO_UINT(stConfig.eSetpointSource));
+uiReg := SEL(stConfig.xFailSafe, 0, 190);
+CfgSet(8, uiReg, stConfig.uiFsBridging);
+uiReg := SEL(stConfig.xFailSafe, 0, 191);
+CfgSet(9, uiReg, PctToReg(stConfig.rFsPosition));
+SUPER^();
+
+stConfigActual.rMax            := UINT_TO_REAL(CfgAct(1)) * 0.01;
+stConfigActual.eSensorType     := UINT_TO_INT(CfgAct(2));
+stConfigActual.eBusFailPos     := UINT_TO_INT(CfgAct(3));
+stConfigActual.uiWatchdog      := CfgAct(4);
+stConfigActual.xWriteFlowCfg   := stConfig.xWriteFlowCfg;
+stConfigActual.uiControlMode   := CfgAct(5);
+stConfigActual.uiFlowUnit      := CfgAct(6);
+stConfigActual.eSetpointSource := UINT_TO_INT(CfgAct(7));
+stConfigActual.xFailSafe       := stConfig.xFailSafe;
+stConfigActual.uiFsBridging    := CfgAct(8);
+stConfigActual.rFsPosition     := UINT_TO_REAL(CfgAct(9)) * 0.01;
+
+IF fbOp.udiOkCount > 0 THEN
+    rRelFlow      := RegToPct(awOp[7]);
+    uiAbsFlowLmin := WORD_TO_UINT(awOp[8]);
+    rAbsFlow      := Flow32(wLow := awOp[11], wHigh := awOp[12]);
+END_IF
+
+fbNom(itfMaster := itfMaster, xEnable := xEnable AND xTypeOk, anyValue := awNom, byUnitId := byUnitId,
+      uiAddress := RegAdr(111), eDataType := PAMB.E_MbDataType.WORD_,
+      eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := T#60S);
+IF fbNom.udiOkCount > 0 THEN
+    uiNomFlowLmin := WORD_TO_UINT(awNom[0]);
+    rNomFlow      := Flow32(wLow := awNom[2], wHigh := awNom[3]);
+END_IF
+
+rSensor1 := SensorValue(wRaw := wSensor1Raw, eType := stConfigActual.eSensorType);
+xError := xError OR (xEnable AND fbNom.xError);
+
+// Prozessdaten fuer eine GVL
+METHOD GetData : ST_BelimoActuatorData
+GetData.stStatus      := GetStatus();
+GetData.rSetpoint     := rSetpoint;
+GetData.eOverride     := eOverride;
+GetData.rRelPosition  := rRelPosition;
+GetData.rSensor1      := rSensor1;
+GetData.stMalfunction := stMalfunction;
+END_METHOD
+END_FUNCTION_BLOCK

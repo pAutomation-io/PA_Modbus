@@ -13,8 +13,9 @@ Maßgeblich ist die Bibliothek in `library/`. Methoden und Properties stehen jew
 
 Stand: PA_Modbus 1.0.1.0 und PA_Modbus_Romutec 1.1.0.0 (14.12.2026). Der Quellcode von PA_Modbus ist seit 1.0.0.0 unverändert, 1.0.1.0 entfernt nur den leeren Projektinfo-Schlüssel „Placeholder“.
 
-## Geräteinstanzen (eigene Bibliothek PA_Modbus_Romutec)
+## Geräteinstanzen (eigene Bibliotheken PA_Modbus_Romutec und PA_Modbus_Belimo)
 
 | Ordner | Inhalt |
 |---|---|
 | `Devices/romutec` | Basisbaustein, romod 16DI/8DO/8DO-R/4DIO-R/4DO-R/8AO/8AI/4DI2DO-R-3P, FBX-8UX2DO-R, Konfig- und Datenstrukturen, siehe [README](Devices/romutec/README.md) |
+| `Devices/belimo` | Basis, Luft-/Wasserantriebe ..24A-MOD, PR..-Antriebe, VAV-Compact, 2-Weg-EPIV (FW 3), Raumbediengerät P-22RT, siehe [README](Devices/belimo/README.md) |
