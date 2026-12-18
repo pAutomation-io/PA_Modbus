@@ -70,6 +70,10 @@ Die Funk-Varianten (wModbus) sind nicht abgedeckt; sie hängen an einem eigenen 
 - Befehle (Autozero, Taster löschen) werden auf steigende Flanke einmal geschrieben.
 - `xOnline` folgt der Hauptabfrage, `xError`/`eError` sammeln alle Lese- und Schreibbausteine, `GetStatus()` liefert `ST_SsStatus`.
 
+## Beispiele
+
+Im Ordner [Beispiele](Beispiele) liegt zu jedem Gerätebaustein ein Beispielprogramm `PRG_Bsp_Ss…` mit RTU-Kopf, Geräteaufruf, Übernahme der Messwerte und Status für GVL oder Visualisierung. Die Programme laufen zyklisch in einer Task. Baudrate, Parität und Adresse müssen zur Einstellung am Gerät passen. Mit eingebundener Bibliothek werden die Gerätetypen mit `PAMBS.` qualifiziert.
+
 ## Busparameter (Werkseinstellung laut S+S)
 
 - THERMASGARD/HYGRASGARD -SD: 19200 Baud 8E1, Adresse und Busparameter per DIP-Schalter.
