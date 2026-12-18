@@ -5,6 +5,6 @@ TYPE E_BelimoBusFailPos :
     NONE       := 0,   // letzter Sollwert bleibt
     FAST_CLOSE := 1,
     FAST_OPEN  := 2,
-    MID        := 3    // parametrierte Mittelstellung
+    MID_POS    := 3    // parametrierte Mittelstellung
 ) INT;
 END_TYPE
