@@ -7,6 +7,19 @@
 // TW (Taupunktwaechter): rHumidity ist die relative Feuchte am Fuehlerkopf (Betauung).
 FUNCTION_BLOCK FB_SsHygrasgard EXTENDS FB_SsBase
 VAR_INPUT
+    itfMaster   : PAMB.I_MbMaster;     // Kopf (RTU oder TCP-Gateway)
+    xEnable     : BOOL := TRUE;
+    byUnitId    : BYTE := 1;           // Adresse am DIP-Schalter bzw. im Menue (1..247)
+    tInterval   : TIME := T#2S;        // Abfragezyklus der Messwerte
+    iAddrOffset : INT := 0;            // Korrektur, falls Werte um ein Register verschoben ankommen (+1 / -1)
+    tResend     : TIME := T#10M;       // Schreibwerte zyklisch neu senden, T#0S = nur bei Wiederkehr
+END_VAR
+VAR_OUTPUT
+    xOnline : BOOL;                    // Geraet antwortet auf die zyklische Abfrage
+    xError  : BOOL;                    // Fehler bei Lesen oder Schreiben
+    eError  : PAMB.E_MbError;          // letzter Fehler
+END_VAR
+VAR_INPUT
     eUnits : E_SsSwitch := E_SsSwitch.OFF;   // OFF = SI (Default), ON = imperial, KEEP = nicht schreiben
 END_VAR
 VAR_OUTPUT
@@ -26,6 +39,7 @@ VAR
     trUnits : FB_SsTrigger;
     xUnits  : BOOL;
 END_VAR
+CopyIn(xEnable := xEnable, iAddrOffset := iAddrOffset, tResend := tResend);
 SUPER^();
 fbIr(itfMaster := itfMaster, xEnable := xEnable, anyValue := aiRaw, byUnitId := byUnitId,
      eArea := PAMB.E_MbArea.INPUT_REGISTER, uiAddress := RegAdr(1), eDataType := PAMB.E_MbDataType.INT_,
@@ -47,4 +61,5 @@ rEnthalpy    := Scale(aiRaw[8], 0.1);
 
 Track(fbUnits);
 SetOnline(fbIr);
+xOnline := xBaseOnline; xError := xBaseError; eError := eBaseError;
 END_FUNCTION_BLOCK

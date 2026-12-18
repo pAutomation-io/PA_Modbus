@@ -12,6 +12,19 @@
 // Messgroessen, die die jeweilige Variante nicht hat (z. B. VOC beim RCO2), liefern 0 oder einen festen Wert.
 FUNCTION_BLOCK FB_SsAerasgard EXTENDS FB_SsBase
 VAR_INPUT
+    itfMaster   : PAMB.I_MbMaster;     // Kopf (RTU oder TCP-Gateway)
+    xEnable     : BOOL := TRUE;
+    byUnitId    : BYTE := 1;           // Adresse am DIP-Schalter bzw. im Menue (1..247)
+    tInterval   : TIME := T#2S;        // Abfragezyklus der Messwerte
+    iAddrOffset : INT := 0;            // Korrektur, falls Werte um ein Register verschoben ankommen (+1 / -1)
+    tResend     : TIME := T#10M;       // Schreibwerte zyklisch neu senden, T#0S = nur bei Wiederkehr
+END_VAR
+VAR_OUTPUT
+    xOnline : BOOL;                    // Geraet antwortet auf die zyklische Abfrage
+    xError  : BOOL;                    // Fehler bei Lesen oder Schreiben
+    eError  : PAMB.E_MbError;          // letzter Fehler
+END_VAR
+VAR_INPUT
     eType           : E_SsAerasgardType := E_SsAerasgardType.ROOM;
     xPotentiometer  : BOOL;                              // Variante P: 3x0011 Potentiometer lesen
     eUnits          : E_SsSwitch := E_SsSwitch.KEEP;     // 0x0009: OFF = SI, ON = imperial (FSFTM: nicht vorhanden)
@@ -71,6 +84,7 @@ VAR
     uiVocSensLast : UINT;
     i         : INT;
 END_VAR
+CopyIn(xEnable := xEnable, iAddrOffset := iAddrOffset, tResend := tResend);
 SUPER^();
 fbIr(itfMaster := itfMaster, xEnable := xEnable, anyValue := aiBase, byUnitId := byUnitId,
      eArea := PAMB.E_MbArea.INPUT_REGISTER, uiAddress := RegAdr(1), eDataType := PAMB.E_MbDataType.INT_,
@@ -164,4 +178,5 @@ Track(fbPm10);
 Track(fbAzCo2);
 Track(fbAzVoc);
 SetOnline(fbIr);
+xOnline := xBaseOnline; xError := xBaseError; eError := eBaseError;
 END_FUNCTION_BLOCK

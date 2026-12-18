@@ -8,6 +8,19 @@
 //   FC 06/16 4x0023 k-Faktor, 4x0024 Funktionstyp, 4x0025 Autozero-Zeit, 4x0026 Hoehe ueber NN (fluechtig)
 FUNCTION_BLOCK FB_SsPremasgard814x EXTENDS FB_SsBase
 VAR_INPUT
+    itfMaster   : PAMB.I_MbMaster;     // Kopf (RTU oder TCP-Gateway)
+    xEnable     : BOOL := TRUE;
+    byUnitId    : BYTE := 1;           // Adresse am DIP-Schalter bzw. im Menue (1..247)
+    tInterval   : TIME := T#2S;        // Abfragezyklus der Messwerte
+    iAddrOffset : INT := 0;            // Korrektur, falls Werte um ein Register verschoben ankommen (+1 / -1)
+    tResend     : TIME := T#10M;       // Schreibwerte zyklisch neu senden, T#0S = nur bei Wiederkehr
+END_VAR
+VAR_OUTPUT
+    xOnline : BOOL;                    // Geraet antwortet auf die zyklische Abfrage
+    xError  : BOOL;                    // Fehler bei Lesen oder Schreiben
+    eError  : PAMB.E_MbError;          // letzter Fehler
+END_VAR
+VAR_INPUT
     eRange        : E_SsDpRange := E_SsDpRange.PA_500;   // 8148 = PA_500, 8147 = PA_7000
     eUnits        : E_SsSwitch := E_SsSwitch.OFF;        // OFF = SI (Default), ON = imperial, KEEP = nicht schreiben
     xAutozero     : BOOL;                                // Flanke: Nullpunktabgleich
@@ -43,6 +56,7 @@ VAR
     aiFlow   : ARRAY[1..4] OF INT;
     xUnits   : BOOL;
 END_VAR
+CopyIn(xEnable := xEnable, iAddrOffset := iAddrOffset, tResend := tResend);
 SUPER^();
 fbIr(itfMaster := itfMaster, xEnable := xEnable, anyValue := aiRaw, byUnitId := byUnitId,
      eArea := PAMB.E_MbArea.INPUT_REGISTER, uiAddress := RegAdr(1), eDataType := PAMB.E_MbDataType.INT_,
@@ -86,4 +100,5 @@ Track(fbUnits);
 Track(fbAz);
 Track(fbFlow);
 SetOnline(fbIr);
+xOnline := xBaseOnline; xError := xBaseError; eError := eBaseError;
 END_FUNCTION_BLOCK

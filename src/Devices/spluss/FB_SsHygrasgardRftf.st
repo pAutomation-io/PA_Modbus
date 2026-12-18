@@ -11,6 +11,19 @@
 //            4x0020..4x0024 LED-Farbe, 4x0040 Helligkeit LCD-Beleuchtung (0..63)
 FUNCTION_BLOCK FB_SsHygrasgardRftf EXTENDS FB_SsBase
 VAR_INPUT
+    itfMaster   : PAMB.I_MbMaster;     // Kopf (RTU oder TCP-Gateway)
+    xEnable     : BOOL := TRUE;
+    byUnitId    : BYTE := 1;           // Adresse am DIP-Schalter bzw. im Menue (1..247)
+    tInterval   : TIME := T#2S;        // Abfragezyklus der Messwerte
+    iAddrOffset : INT := 0;            // Korrektur, falls Werte um ein Register verschoben ankommen (+1 / -1)
+    tResend     : TIME := T#10M;       // Schreibwerte zyklisch neu senden, T#0S = nur bei Wiederkehr
+END_VAR
+VAR_OUTPUT
+    xOnline : BOOL;                    // Geraet antwortet auf die zyklische Abfrage
+    xError  : BOOL;                    // Fehler bei Lesen oder Schreiben
+    eError  : PAMB.E_MbError;          // letzter Fehler
+END_VAR
+VAR_INPUT
     eUnits       : E_SsSwitch := E_SsSwitch.OFF;    // OFF = SI (Default), ON = imperial, KEEP = nicht schreiben
     xWriteLeds   : BOOL;                            // LEDs, Bargraph, LED-Modus und -Farbe vom Baustein vorgeben
     axLed        : ARRAY[1..5] OF BOOL;             // LED 1..5 ein (0x0001..0x0005)
@@ -62,6 +75,7 @@ VAR
     xFalse    : BOOL;
     i         : INT;
 END_VAR
+CopyIn(xEnable := xEnable, iAddrOffset := iAddrOffset, tResend := tResend);
 SUPER^();
 fbIr(itfMaster := itfMaster, xEnable := xEnable, anyValue := aiRaw, byUnitId := byUnitId,
      eArea := PAMB.E_MbArea.INPUT_REGISTER, uiAddress := RegAdr(1), eDataType := PAMB.E_MbDataType.INT_,
@@ -146,4 +160,5 @@ Track(fbBlOn);
 Track(fbBright);
 Track(fbClear);
 SetOnline(fbIr);
+xOnline := xBaseOnline; xError := xBaseError; eError := eBaseError;
 END_FUNCTION_BLOCK

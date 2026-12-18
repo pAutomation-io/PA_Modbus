@@ -13,6 +13,19 @@
 // Alle Schreibgruppen sind standardmaessig aus, damit die Bedienung am Geraet erhalten bleibt.
 FUNCTION_BLOCK FB_SsRymaskon500 EXTENDS FB_SsBase
 VAR_INPUT
+    itfMaster   : PAMB.I_MbMaster;     // Kopf (RTU oder TCP-Gateway)
+    xEnable     : BOOL := TRUE;
+    byUnitId    : BYTE := 1;           // Adresse am DIP-Schalter bzw. im Menue (1..247)
+    tInterval   : TIME := T#2S;        // Abfragezyklus der Messwerte
+    iAddrOffset : INT := 0;            // Korrektur, falls Werte um ein Register verschoben ankommen (+1 / -1)
+    tResend     : TIME := T#10M;       // Schreibwerte zyklisch neu senden, T#0S = nur bei Wiederkehr
+END_VAR
+VAR_OUTPUT
+    xOnline : BOOL;                    // Geraet antwortet auf die zyklische Abfrage
+    xError  : BOOL;                    // Fehler bei Lesen oder Schreiben
+    eError  : PAMB.E_MbError;          // letzter Fehler
+END_VAR
+VAR_INPUT
     xWriteSetpoints   : BOOL;           // Solltemperaturen 100..103 schreiben
     rSetpointNominal  : REAL := 21.0;   // Nenn-Solltemperatur
     rSetpointEcoHeat  : REAL := 19.0;   // ECO-Heiz-Solltemperatur
@@ -66,6 +79,7 @@ VAR
     i        : INT;
 END_VAR
 uiRegBase := 0;
+CopyIn(xEnable := xEnable, iAddrOffset := iAddrOffset, tResend := tResend);
 SUPER^();
 fbIrA(itfMaster := itfMaster, xEnable := xEnable, anyValue := aiIrA, byUnitId := byUnitId,
       eArea := PAMB.E_MbArea.INPUT_REGISTER, uiAddress := RegAdr(100), eDataType := PAMB.E_MbDataType.INT_,
@@ -159,4 +173,5 @@ Track(fbOvr3);
 Track(fbOut);
 Track(fbSun);
 SetOnline(fbIrA);
+xOnline := xBaseOnline; xError := xBaseError; eError := eBaseError;
 END_FUNCTION_BLOCK
