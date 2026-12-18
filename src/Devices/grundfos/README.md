@@ -35,3 +35,5 @@ Quelle der Registerbelegung: Grundfos-Funktionsprofil „Modbus for Grundfos pum
 - Fernwert-Sensoren: RemoteTemp2 (00337) gibt es nur mit Temperatursensor am Analogeingang, RemotePressure1 (00316) nur mit Drucksensor.
 - Wärmezähler (00352–00356, 00359/00360) brauchen an der MAGNA3 einen externen Temperatursensor.
 - Ein/Aus hat Vorrang vor der Betriebsart: Min/Max wirken nur mit `xOn := TRUE`.
+
+Beispiel: [`Beispiele/PRG_Bsp_GrundfosMagna3.st`](Beispiele/PRG_Bsp_GrundfosMagna3.st) (MAGNA3 mit CIM 500 an Modbus TCP).
