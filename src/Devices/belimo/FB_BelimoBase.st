@@ -4,7 +4,8 @@
 // Die Bausteine arbeiten mit den Registernummern der Doku, RegAdr() rechnet um.
 // Alle Werte liegen in Holding Registern (FC 03/06), 65535 = Register nicht unterstuetzt.
 // Liest zyklisch die Serviceregister 100..104 (Busabschluss, Seriennummer, Firmware) und
-// leitet daraus xOnline ab.
+// leitet daraus xOnline ab. Geraete ohne Register 100 (z. B. CQ24A-BAC, 6-Weg-EPIV) setzen
+// xSvcFrom100 := FALSE, dann werden nur 101..104 gelesen.
 // Konfiguration: Die Ableitung traegt ihre Register mit CfgSet ein (vor SUPER^()).
 // Register > 100 liegen im nichtfluechtigen Speicher. Geschrieben wird deshalb nur auf
 // Flanke xWriteConfig, Register fuer Register. Gelesen wird einmal, sobald das Geraet online ist,
@@ -36,6 +37,8 @@ VAR
     xFault   : BOOL;                    // Stoermeldung, setzt die Ableitung
     fbSvc    : PAMB.FB_MbValue;
     awSvc    : ARRAY[0..4] OF WORD;     // Register 100..104
+    awSvc4   : ARRAY[1..4] OF WORD;     // Register 101..104 (Geraete ohne Register 100)
+    xSvcFrom100 : BOOL := TRUE;         // setzt die Ableitung auf FALSE, wenn Register 100 fehlt
 
     // Konfigurationsliste
     auiCfgReg : ARRAY[1..CFG_MAX] OF UINT;
@@ -59,9 +62,17 @@ END_VAR
 VAR CONSTANT
     CFG_MAX : UINT := 40;
 END_VAR
-fbSvc(itfMaster := itfMaster, xEnable := xEnable, anyValue := awSvc, byUnitId := byUnitId,
-      uiAddress := RegAdr(100), eDataType := PAMB.E_MbDataType.WORD_,
-      eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := T#10S);
+IF xSvcFrom100 THEN
+    fbSvc(itfMaster := itfMaster, xEnable := xEnable, anyValue := awSvc, byUnitId := byUnitId,
+          uiAddress := RegAdr(100), eDataType := PAMB.E_MbDataType.WORD_,
+          eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := T#10S);
+ELSE
+    fbSvc(itfMaster := itfMaster, xEnable := xEnable, anyValue := awSvc4, byUnitId := byUnitId,
+          uiAddress := RegAdr(101), eDataType := PAMB.E_MbDataType.WORD_,
+          eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := T#10S);
+    awSvc[0] := 0;
+    awSvc[1] := awSvc4[1]; awSvc[2] := awSvc4[2]; awSvc[3] := awSvc4[3]; awSvc[4] := awSvc4[4];
+END_IF
 xOnline := xEnable AND fbSvc.udiOkCount > 0 AND NOT fbSvc.xError;
 IF fbSvc.udiOkCount > 0 THEN
     xBusTermination := awSvc[0] = 1;
@@ -220,6 +231,57 @@ IF wValue = 16#FFFF THEN
     RegToPct := 0.0;
 ELSE
     RegToPct := UINT_TO_REAL(WORD_TO_UINT(wValue)) * 0.01;
+END_IF
+END_METHOD
+
+// 32-Bit-Wert ohne Vorzeichen aus zwei Registern, niederwertiges Wort zuerst (Belimo: LSW first).
+// 16#FFFF_FFFF (nicht unterstuetzt) ergibt 0.
+METHOD PROTECTED Reg32U : REAL
+VAR_INPUT
+    wLow   : WORD;
+    wHigh  : WORD;
+    rScale : REAL;     // z. B. 0.001
+END_VAR
+IF wLow = 16#FFFF AND wHigh = 16#FFFF THEN
+    Reg32U := 0.0;
+ELSE
+    Reg32U := UDINT_TO_REAL(SHL(WORD_TO_UDINT(wHigh), 16) OR WORD_TO_UDINT(wLow)) * rScale;
+END_IF
+END_METHOD
+
+// 32-Bit-Wert mit Vorzeichen aus zwei Registern, LSW first
+METHOD PROTECTED Reg32S : REAL
+VAR_INPUT
+    wLow   : WORD;
+    wHigh  : WORD;
+    rScale : REAL;
+END_VAR
+Reg32S := DINT_TO_REAL(UDINT_TO_DINT(SHL(WORD_TO_UDINT(wHigh), 16) OR WORD_TO_UDINT(wLow))) * rScale;
+END_METHOD
+
+// 16-Bit-Wert mit Vorzeichen (Temperaturen, Differenzdruck), 16#FFFF (nicht unterstuetzt) ergibt 0
+METHOD PROTECTED RegS16 : REAL
+VAR_INPUT
+    wValue : WORD;
+    rScale : REAL;
+END_VAR
+IF wValue = 16#FFFF THEN
+    RegS16 := 0.0;
+ELSE
+    RegS16 := INT_TO_REAL(WORD_TO_INT(wValue)) * rScale;
+END_IF
+END_METHOD
+
+// 16-Bit-Wert ohne Vorzeichen mit Skalierung, 16#FFFF (nicht unterstuetzt) ergibt 0
+METHOD PROTECTED RegU16 : REAL
+VAR_INPUT
+    wValue : WORD;
+    rScale : REAL;
+END_VAR
+IF wValue = 16#FFFF THEN
+    RegU16 := 0.0;
+ELSE
+    RegU16 := UINT_TO_REAL(WORD_TO_UINT(wValue)) * rScale;
 END_IF
 END_METHOD
 END_FUNCTION_BLOCK

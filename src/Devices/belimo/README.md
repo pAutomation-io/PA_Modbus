@@ -14,6 +14,11 @@ Die Datenblätter selbst liegen nicht im Repo.
 | `FB_BelimoVavCompact` | VAV-Compact ..MV-D3-MOD (z. B. LMV-D3-MOD), ..HV24A-MOD | VAV-Compact V3.08 |
 | `FB_BelimoEpiv` | 2-Weg-EPIV EP..R+MOD, EP..F+MOD mit Firmware 3.x | 2-way EPIV V3.08 |
 | `FB_BelimoRoomUnit` | Raumbediengerät P-22RT..-1U00A-2(B), P-22RT..-1U00D-2 | Room Operating Unit FW 2.02 |
+| `FB_BelimoEpivV4` | 2-Weg-EPIV EP..R2+BAC, EP..R2+KBAC mit Firmware 4.x | 2-way EPIV V4.2 |
+| `FB_BelimoEpiv6Way` | 6-Weg-EPIV EP..R-R6+BAC (z. B. EP015R-R6+BAC) | 6-way EPIV Modbus Register 2024-01 |
+| `FB_BelimoEnergyValve` | Energy Valve EV..R2+BAC, EV..R2+KBAC mit Firmware 4.x | Energy Valve V4.2.1 |
+| `FB_BelimoCQ` | Zonenventil-Antriebe CQ24A-BAC, CV24A-BAC | C..24A-BAC V1.07 |
+| `FB_BelimoVru` | VAV-Universal VRU-D3-BAC, VRU-M1-BAC, VRU-M1R-BAC | VRU..-..BAC V1.4 |
 
 Alle Bausteine sind nach der Doku erstellt und noch nicht übersetzt und nicht an der Hardware getestet.
 
@@ -28,6 +33,10 @@ Alle Bausteine sind nach der Doku erstellt und noch nicht übersetzt und nicht a
   (`stMalfunction`, `xFaultActive`), Prüfung Antriebstyp Register 4.
 - `tRefresh`: Ist der Bus-Watchdog (Register 110) aktiv, muss der Sollwert vor Ablauf erneut geschrieben werden.
   `tRefresh` kleiner als die Watchdog-Zeit setzen, dann schreibt der Baustein zyklisch.
+- `FB_BelimoCtrlBase`: Basis der neueren Geräte (EPIV FW 4, 6-Weg-EPIV, Energy Valve, CQ, VRU). Diese haben ab
+  Register 5 eigene Belegungen, deshalb liest jeder Baustein seinen Prozessblock selbst. Gemeinsam sind Sollwert,
+  Zwangssteuerung (je Gerät eigenes Enum), Befehl, Register 105 roh (`wMalfunction`, Bitbelegung im Kopf des Bausteins)
+  und `xFaultActive`. `GetData()` liefert `ST_BelimoValveData`. Geräte ohne Register 100 (CQ, 6-Weg) lesen nur 101..104.
 
 ## Hinweise
 
@@ -40,8 +49,15 @@ Alle Bausteine sind nach der Doku erstellt und noch nicht übersetzt und nicht a
 - Raumbediengerät: Die Vorgaben in `ST_BelimoRoomUnitCfg` sind Beispielwerte, die Doku nennt meist keine Werkseinstellung.
   Vor dem ersten `xWriteConfig` mit `stConfigActual` vergleichen. Sollwerte (Register 22, 23, 31..36) werden bei
   Änderung geschrieben. `xWriteEnable := FALSE` macht den Baustein rein lesend.
+- EPIV FW 4, 6-Weg-EPIV und Energy Valve: Werkseinstellung der Sollwertquelle ist analog. Die Vorgabe in `stConfig` ist BUS,
+  wirksam erst nach `xWriteConfig`. Beim Energy Valve löst eine Änderung der Regelart (Register 117) einen Reset aus.
+- Energy Valve: Sollwert Spreizung (Register 40) wird nur mit `xWriteDeltaT := TRUE` geschrieben.
+- CQ24A-BAC und VRU: keine Prüfung von Register 4 (Doku nennt für CQ keinen Typwert, beim VRU kann es inaktiv sein).
+- VRU: Der Baustein liest 111..129 in einem Telegramm, darin liegen laut Doku unbelegte Register. Antwortet ein Gerät
+  darauf mit Fehler, den Block aufteilen.
 
 ## Noch offen
 
-Laut Wunschliste fehlen noch: Energy Valve (EV..R+BAC FW 4.x, EV..F FW 3.x), 2-Weg-EPIV mit FW 4.x (EP..R2+BAC),
-VAV-Universal VRU-D3-BAC, ZoneTight CQ24A-BAC, 6-Weg-Geräte (EPIV, PI-Zonenventil C6..QP-B) sowie VSR24A-LP1-MOD.
+Ohne Belimo-Registerbeschreibung und deshalb noch nicht umgesetzt: Energy Valve mit Firmware 3.x (EV..F), 6-Weg-PI-Zonenventil
+C6..QP-B und VSR24A-LP1-MOD. Energy Valve FW 4.0/4.1 sollte mit `FB_BelimoEnergyValve` laufen, ist aber nicht gegen eine
+eigene Doku geprüft.
