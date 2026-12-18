@@ -38,6 +38,13 @@ Alle Bausteine sind nach der Doku erstellt und am 18.12. in CODESYS fehlerfrei �
   Zwangssteuerung (je Ger채t eigenes Enum), Befehl, Register 105 roh (`wMalfunction`, Bitbelegung im Kopf des Bausteins)
   und `xFaultActive`. `GetData()` liefert `ST_BelimoValveData`. Ger채te ohne Register 100 (CQ, 6-Weg) lesen nur 101..104.
 
+## Beispiele
+
+Im Ordner `Beispiele/` liegt zu jedem Ger채tebaustein ein Beispielprogramm `PRG_Bsp_<Ger채t>` mit RTU-Kopf
+(`PAMB.FB_MbRtuMaster`, Belimo-Werkseinstellung 38400 Bd 8N2), Beispielkonfiguration, Sollwert und `GetData()`.
+Die Programme brauchen die Bibliothek SysCom (f체r die Schnittstellenparameter). Mit eingebundener Bibliothek
+die Belimo-Typen mit `PAMBB.` qualifizieren. Alle 10 Beispiele sind in Universal_Modbus fehlerfrei 체bersetzt.
+
 ## Hinweise
 
 - Register 체ber 100 liegen im nichtfl체chtigen Speicher. Deshalb nur mit `xWriteConfig` schreiben, nie zyklisch.
