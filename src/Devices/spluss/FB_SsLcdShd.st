@@ -1,10 +1,32 @@
-// PREMASGARD LCD-SHD-Modbus (Displaymodul fuer Druckmessumformer SHD / SHD-SD / SHD 692, S+S Regeltechnik)
-// Nach S+S-Anleitung 43700. Register-Offsets ab 0, Werkseinstellung Adresse 1, 9600 Baud, 8N1.
-//   FC 04  0000 Geraetecode, 0001 Eingang [0,001 V], 0002 Druck [0,01 bar], 0003 Druck gemittelt [0,01 bar],
-//          0004 / 0005 Messbereich Anfang / Ende [0,01 bar], 0006 / 0007 Min / Max im Intervall [0,01 bar],
-//          0008 Wert in Displayeinheit (Mantisse), 0009 Exponent (-4..+4), 0010 Displayeinheit
-// Die Displayeinstellungen (4x0021..4x0034) werden am Geraet bzw. mit einem Modbus-Werkzeug gesetzt.
 FUNCTION_BLOCK FB_SsLcdShd EXTENDS FB_SsBase
+(*####################################################################################################################
+Erstellt durch:
+
+pAutomation.io
+Jens Pasch
+
+Bibliothek:		PA_Modbus_SplusS (Namespace PAMBS), benoetigt PA_Modbus (PAMB)
+Baustein:		FB_SsLcdShd
+Lizenz:			Apache 2.0
+
+Compiler Version:	3.5.22.30
+
+Beschreibung:
+PREMASGARD LCD-SHD-Modbus (Displaymodul fuer Druckmessumformer SHD / SHD-SD / SHD 692, S+S Regeltechnik)
+Nach S+S-Anleitung 43700. Register-Offsets ab 0, Werkseinstellung Adresse 1, 9600 Baud, 8N1.
+  FC 04  0000 Geraetecode, 0001 Eingang [0,001 V], 0002 Druck [0,01 bar], 0003 Druck gemittelt [0,01 bar],
+         0004 / 0005 Messbereich Anfang / Ende [0,01 bar], 0006 / 0007 Min / Max im Intervall [0,01 bar],
+         0008 Wert in Displayeinheit (Mantisse), 0009 Exponent (-4..+4), 0010 Displayeinheit
+Die Displayeinstellungen (4x0021..4x0034) werden am Geraet bzw. mit einem Modbus-Werkzeug gesetzt.
+
+------Revisionsanzeiger------
+
+Version			Datum			Verantwortlicher								Bemerkung
+******************************************************************************************************************************************************************
+
+1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+
+####################################################################################################################*)
 VAR_INPUT
     itfMaster   : PAMB.I_MbMaster;     // Kopf (RTU oder TCP-Gateway)
     xEnable     : BOOL := TRUE;
@@ -35,13 +57,19 @@ VAR
     fbIr : PAMB.FB_MbValue;
     i    : INT;
 END_VAR
+// Registerzaehlung dieses Geraets (Offsets ab 0 laut S+S-Registertabelle)
 uiRegBase := 0;
+
+// Anschluesse an die Basis uebergeben und Basis aufrufen (Neusenden bei Wiederkehr, Fehlersammlung)
 CopyIn(xEnable := xEnable, iAddrOffset := iAddrOffset, tResend := tResend);
 SUPER^();
+
+// Messwerte zyklisch lesen (Input Register, FC 04)
 fbIr(itfMaster := itfMaster, xEnable := xEnable, anyValue := aiRaw, byUnitId := byUnitId,
      eArea := PAMB.E_MbArea.INPUT_REGISTER, uiAddress := RegAdr(0), eDataType := PAMB.E_MbDataType.INT_,
      eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := tInterval);
 
+// Rohwerte skalieren und auf die Ausgaenge legen
 iDeviceCode   := aiRaw[0];
 rInputVoltage := Scale(aiRaw[1], 0.001);
 rPressure     := Scale(aiRaw[2], 0.01);
@@ -62,6 +90,7 @@ ELSIF aiRaw[9] < 0 THEN
 END_IF
 iDisplayUnit := aiRaw[10];
 
+// Fehler aller Wert-Bausteine einsammeln, Online-Status aus der Hauptabfrage, Ausgaenge setzen
 SetOnline(fbIr);
 xOnline := xBaseOnline; xError := xBaseError; eError := eBaseError;
 END_FUNCTION_BLOCK

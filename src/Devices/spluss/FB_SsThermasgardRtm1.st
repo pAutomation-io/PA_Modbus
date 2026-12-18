@@ -1,8 +1,30 @@
-// THERMASGARD RTM 1-Modbus / RTM 1-Modbus P (Raumtemperaturfuehler, S+S Regeltechnik)
-// Nach S+S-Anleitung 32400.
-//   FC 04  3x0001..3x0004  Temperatur 4 s / 32 s, Sollwert-Potentiometer (0..100 %), Taupunkt (Signed 16 Bit, 0,1)
-//   FC 05  0x0002          Einheitensystem 0 = SI, 1 = imperial
 FUNCTION_BLOCK FB_SsThermasgardRtm1 EXTENDS FB_SsBase
+(*####################################################################################################################
+Erstellt durch:
+
+pAutomation.io
+Jens Pasch
+
+Bibliothek:		PA_Modbus_SplusS (Namespace PAMBS), benoetigt PA_Modbus (PAMB)
+Baustein:		FB_SsThermasgardRtm1
+Lizenz:			Apache 2.0
+
+Compiler Version:	3.5.22.30
+
+Beschreibung:
+THERMASGARD RTM 1-Modbus / RTM 1-Modbus P (Raumtemperaturfuehler, S+S Regeltechnik)
+Nach S+S-Anleitung 32400.
+  FC 04  3x0001..3x0004  Temperatur 4 s / 32 s, Sollwert-Potentiometer (0..100 %), Taupunkt (Signed 16 Bit, 0,1)
+  FC 05  0x0002          Einheitensystem 0 = SI, 1 = imperial
+
+------Revisionsanzeiger------
+
+Version			Datum			Verantwortlicher								Bemerkung
+******************************************************************************************************************************************************************
+
+1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+
+####################################################################################################################*)
 VAR_INPUT
     itfMaster   : PAMB.I_MbMaster;     // Kopf (RTU oder TCP-Gateway)
     xEnable     : BOOL := TRUE;
@@ -32,22 +54,29 @@ VAR
     trUnits : FB_SsTrigger;
     xUnits  : BOOL;
 END_VAR
+// Anschluesse an die Basis uebergeben und Basis aufrufen (Neusenden bei Wiederkehr, Fehlersammlung)
 CopyIn(xEnable := xEnable, iAddrOffset := iAddrOffset, tResend := tResend);
 SUPER^();
+
+// Messwerte zyklisch lesen (Input Register, FC 04)
 fbIr(itfMaster := itfMaster, xEnable := xEnable, anyValue := aiRaw, byUnitId := byUnitId,
      eArea := PAMB.E_MbArea.INPUT_REGISTER, uiAddress := RegAdr(1), eDataType := PAMB.E_MbDataType.INT_,
      eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := tInterval);
+
+// Einheitensystem schreiben (Coil, nur wenn nicht KEEP), neu bei Wiederkehr des Geraets
 xUnits := eUnits = E_SsSwitch.ON;
 trUnits(xRequest := xResend, xBusy := fbUnits.xBusy);
 fbUnits(itfMaster := itfMaster, xEnable := xEnable AND eUnits <> E_SsSwitch.KEEP, anyValue := xUnits, byUnitId := byUnitId,
         eArea := PAMB.E_MbArea.COIL, uiAddress := RegAdr(2), eDataType := PAMB.E_MbDataType.BOOL_,
         eMode := PAMB.E_MbMode.WRITE_ON_CHANGE, xExecute := trUnits.xExecute);
 
+// Rohwerte skalieren und auf die Ausgaenge legen
 rTemp        := Scale(aiRaw[1], 0.1);
 rTemp32s     := Scale(aiRaw[2], 0.1);
 rSetpointPot := Scale(aiRaw[3], 0.1);
 rDewPoint    := Scale(aiRaw[4], 0.1);
 
+// Fehler aller Wert-Bausteine einsammeln, Online-Status aus der Hauptabfrage, Ausgaenge setzen
 Track(fbUnits);
 SetOnline(fbIr);
 xOnline := xBaseOnline; xError := xBaseError; eError := eBaseError;
