@@ -28,7 +28,7 @@ Herausgeber: **pAutomation.io**
 | `library/` | `PA_Modbus.library` und `PA_Modbus_Romutec.library` |
 | `examples/` | Beispiel- und Testprojekt `Universal_Modbus.project` |
 | `src/` | Quellcode als Text (Structured Text), damit Änderungen in Git lesbar sind |
-| `docs/` | Benutzerhandbuch (PDF) |
+| `docs/` | Benutzerhandbuch und Funktionsbeschreibung (PDF) |
 
 ## Schnellstart
 
@@ -50,7 +50,7 @@ fbTemp(itfMaster := fbTcp, anyValue := arTemp, byUnitId := 1,
        eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := T#1S);
 ```
 
-Details stehen im [Benutzerhandbuch](docs/PA_Modbus_Benutzerhandbuch.pdf).
+Details stehen im [Benutzerhandbuch](docs/PA_Modbus_Benutzerhandbuch.pdf). Leistungsumfang, Fehlerverhalten und Teststand fasst die [Funktionsbeschreibung](docs/PA_Modbus_Funktionsbeschreibung.pdf) zusammen.
 
 ## Lizenz
 
