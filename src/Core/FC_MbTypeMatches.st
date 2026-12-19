@@ -1,10 +1,34 @@
-// Prueft, ob die Typklasse eines Einzelwerts am ANY-Eingang zu eDataType passt.
 {attribute 'hide'}
 FUNCTION FC_MbTypeMatches : BOOL
+(*####################################################################################################################
+Erstellt durch:
+
+pAutomation.io
+Jens Pasch
+
+Bibliothek:		PA_Modbus (Namespace PAMB)
+Baustein:		FC_MbTypeMatches
+Lizenz:			Apache 2.0
+
+Compiler Version:	3.5.22.30
+
+Beschreibung:
+Prueft, ob die Typklasse eines Einzelwerts am ANY-Eingang zu eDataType passt.
+
+------Revisionsanzeiger------
+
+Version			Datum			Verantwortlicher								Bemerkung
+******************************************************************************************************************************************************************
+
+1.0.0			19.12.2026		Jens Pasch (pAutomation.io)						Erstellung (Stand PA_Modbus 1.0.1.0)
+
+####################################################################################################################*)
 VAR_INPUT
-    eClass : __SYSTEM.TYPE_CLASS;
-    eType  : E_MbDataType;
+    eClass : __SYSTEM.TYPE_CLASS;   // Typklasse der angeschlossenen Variable
+    eType  : E_MbDataType;          // eingestellter Modbus-Datentyp
 END_VAR
+
+// Typklasse je Datentyp vergleichen
 CASE eType OF
 E_MbDataType.BOOL_:  FC_MbTypeMatches := eClass = __SYSTEM.TYPE_CLASS.TYPE_BOOL;
 E_MbDataType.BYTE_:  FC_MbTypeMatches := eClass = __SYSTEM.TYPE_CLASS.TYPE_BYTE;

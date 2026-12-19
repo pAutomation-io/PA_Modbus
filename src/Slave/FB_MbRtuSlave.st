@@ -1,7 +1,29 @@
-// Modbus-RTU-Slave ueber RS-485. Beantwortet Anfragen an byUnitId aus dem Registerabbild.
-// Broadcast (Adresse 0) wird ausgefuehrt, aber nicht beantwortet.
-// Ein Port kann nur entweder Master oder Slave sein. Kurze Taskzykluszeit (2-5 ms) empfohlen.
 FUNCTION_BLOCK FB_MbRtuSlave
+(*####################################################################################################################
+Erstellt durch:
+
+pAutomation.io
+Jens Pasch
+
+Bibliothek:		PA_Modbus (Namespace PAMB)
+Baustein:		FB_MbRtuSlave
+Lizenz:			Apache 2.0
+
+Compiler Version:	3.5.22.30
+
+Beschreibung:
+Modbus-RTU-Slave ueber RS-485 (SysCom). Beantwortet Anfragen an byUnitId aus dem Registerabbild (I_MbSlaveImage).
+Broadcast (Adresse 0) wird ausgefuehrt, aber nicht beantwortet.
+Ein Port kann nur entweder Master oder Slave sein. Kurze Taskzykluszeit (2-5 ms) empfohlen.
+
+------Revisionsanzeiger------
+
+Version			Datum			Verantwortlicher								Bemerkung
+******************************************************************************************************************************************************************
+
+1.0.0			19.12.2026		Jens Pasch (pAutomation.io)						Erstellung (Stand PA_Modbus 1.0.1.0)
+
+####################################################################################################################*)
 VAR_INPUT
     xEnable     : BOOL;
     itfImage    : I_MbSlaveImage;
@@ -40,6 +62,8 @@ VAR
     j            : UINT;
     xMore        : BOOL;
 END_VAR
+
+// Gesperrt: Schnittstelle schliessen, Fehler und Wartezeit zuruecksetzen
 IF NOT xEnable THEN
     ClosePort();
     xError := FALSE;
@@ -48,6 +72,7 @@ IF NOT xEnable THEN
     RETURN;
 END_IF
 
+// Nach Fehler beim Oeffnen tReopenDelay abwarten
 IF xWaitReopen THEN
     tonReopen(IN := TRUE, PT := tReopenDelay);
     IF NOT tonReopen.Q THEN
@@ -57,6 +82,7 @@ IF xWaitReopen THEN
     xWaitReopen := FALSE;
 END_IF
 
+// Schnittstelle mit 8 Datenbit oeffnen, falls noch nicht geschehen
 IF hCom = RTS_INVALID_HANDLE THEN
     stSettings.sPort := ePort;
     stSettings.ulBaudrate := eBaudrate;
@@ -98,11 +124,13 @@ WHILE xMore DO
     IF uiExp > GVL_MbConst.MB_ADU_SIZE THEN
         uiRxLen := 0;
     ELSIF uiExp > 0 AND uiRxLen >= uiExp THEN
+        // CRC pruefen
         wCrc := FC_MbCrc16(ADR(abyRx), uiExp - 2);
         IF abyRx[uiExp - 2] <> WORD_TO_BYTE(wCrc) OR abyRx[uiExp - 1] <> WORD_TO_BYTE(SHR(wCrc, 8)) THEN
             udiCrcErrors := udiCrcErrors + 1;
             uiRxLen := 0;                       // Synchronisation verloren, Puffer verwerfen
         ELSE
+            // eigene Adresse oder Broadcast: aus dem Abbild bearbeiten
             IF abyRx[0] = byUnitId OR abyRx[0] = 0 THEN
                 udiRequests := udiRequests + 1;
                 IF itfImage <> 0 THEN
@@ -112,6 +140,7 @@ WHILE xMore DO
                     abyTx[2] := 4;
                     uiResp := 2;
                 END_IF
+                // Antwort mit Adresse und CRC senden (nicht bei Broadcast)
                 IF abyRx[0] <> 0 AND uiResp > 0 THEN
                     abyTx[0] := byUnitId;
                     wCrc := FC_MbCrc16(ADR(abyTx), 1 + uiResp);
@@ -126,6 +155,7 @@ WHILE xMore DO
             ELSE
                 udiOtherUnits := udiOtherUnits + 1;
             END_IF
+            // bearbeitetes Telegramm aus dem Puffer entfernen, Rest weiter auswerten
             FOR j := uiExp TO uiRxLen - 1 DO
                 abyRx[j - uiExp] := abyRx[j];
             END_FOR
@@ -141,6 +171,8 @@ IF uiRxLen > 0 AND TIME() - tLastByte > tSilence THEN
 END_IF
 
 METHOD PRIVATE ClosePort
+// Schnittstelle schliessen und Empfangspuffer verwerfen
+
 IF hCom <> RTS_INVALID_HANDLE THEN
     SysComClose(hCom);
     hCom := RTS_INVALID_HANDLE;
@@ -151,10 +183,14 @@ END_METHOD
 
 METHOD PRIVATE ExpectedRequestLen : UINT
 // Laenge einer Anfrage (Adresse + PDU + CRC); 0 = noch unbekannt
+
+// Mindestens Adresse und Funktionscode noetig
 ExpectedRequestLen := 0;
 IF uiRxLen < 2 THEN
     RETURN;
 END_IF
+
+// Laenge je Funktionscode
 CASE abyRx[1] OF
 1, 2, 3, 4, 5, 6:
     ExpectedRequestLen := 8;
@@ -166,11 +202,12 @@ END_CASE
 // unbekannte Funktion: wird ueber tSilence verworfen
 END_METHOD
 
-// Wird bei Download, Reset und Online-Change aufgerufen: Schnittstelle freigeben.
 METHOD FB_Exit : BOOL
+// Wird bei Download, Reset und Online-Change aufgerufen: Schnittstelle freigeben.
 VAR_INPUT
     bInCopyCode : BOOL;
 END_VAR
+
 IF NOT bInCopyCode THEN
     ClosePort();
 END_IF

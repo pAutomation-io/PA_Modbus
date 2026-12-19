@@ -1,6 +1,30 @@
-// Modbus-TCP-Slave (Server). Beantwortet Anfragen mehrerer Master aus einem Registerabbild.
-// Jeden Zyklus aufrufen. Prozesswerte ueber FB_MbSlaveValue auf das Abbild legen.
 FUNCTION_BLOCK FB_MbTcpSlave
+(*####################################################################################################################
+Erstellt durch:
+
+pAutomation.io
+Jens Pasch
+
+Bibliothek:		PA_Modbus (Namespace PAMB)
+Baustein:		FB_MbTcpSlave
+Lizenz:			Apache 2.0
+
+Compiler Version:	3.5.22.30
+
+Beschreibung:
+Modbus-TCP-Slave (Server). Beantwortet Anfragen mehrerer Master aus einem Registerabbild (I_MbSlaveImage).
+Bis GVL_MbConst.MB_SLAVE_CLIENTS Verbindungen gleichzeitig; ist die Liste voll, ersetzt eine neue
+Verbindung die am laengsten unbenutzte. Verbindungen ohne Anfrage werden nach tIdleTimeout geschlossen.
+Jeden Zyklus aufrufen. Prozesswerte ueber FB_MbSlaveValue auf das Abbild legen.
+
+------Revisionsanzeiger------
+
+Version			Datum			Verantwortlicher								Bemerkung
+******************************************************************************************************************************************************************
+
+1.0.0			19.12.2026		Jens Pasch (pAutomation.io)						Erstellung (Stand PA_Modbus 1.0.1.0)
+
+####################################################################################################################*)
 VAR_INPUT
     xEnable      : BOOL;
     itfImage     : I_MbSlaveImage;       // Referenz auf das Registerabbild (FB_MbSlaveImage)
@@ -31,6 +55,8 @@ VAR
     xWaitRetry : BOOL;
     i          : UINT;
 END_VAR
+
+// Gesperrt: alle Sockets schliessen, Fehler und Wartezeit zuruecksetzen
 IF NOT xEnable THEN
     CloseAll();
     xError := FALSE;
@@ -39,6 +65,7 @@ IF NOT xEnable THEN
     RETURN;
 END_IF
 
+// Nach Fehler beim Oeffnen tRetryDelay abwarten
 IF xWaitRetry THEN
     tonRetry(IN := TRUE, PT := tRetryDelay);
     IF NOT tonRetry.Q THEN
@@ -48,13 +75,16 @@ IF xWaitRetry THEN
     xWaitRetry := FALSE;
 END_IF
 
+// Lauschenden Socket oeffnen, falls noch nicht geschehen
 IF hListen = RTS_INVALID_HANDLE THEN
     OpenListen();
     RETURN;
 END_IF
 
+// Neue Verbindungen annehmen
 AcceptNew();
 
+// Alle offenen Verbindungen bedienen und zaehlen
 uiClients := 0;
 FOR i := 0 TO GVL_MbConst.MB_SLAVE_CLIENTS - 1 DO
     IF aClients[i].hSocket <> RTS_INVALID_HANDLE THEN
@@ -66,6 +96,7 @@ FOR i := 0 TO GVL_MbConst.MB_SLAVE_CLIENTS - 1 DO
 END_FOR
 
 METHOD PRIVATE AcceptNew
+// Wartende Verbindung annehmen und in die Liste eintragen (bei voller Liste aelteste ersetzen)
 VAR
     hNew     : RTS_IEC_HANDLE;
     stPeer   : SOCKADDRESS;
@@ -77,6 +108,8 @@ VAR
     stTv     : SOCKET_TIMEVAL;
     diReady  : DINT;
 END_VAR
+
+// Ohne Warten pruefen, ob eine Verbindung ansteht
 SysSockFdZero(stFdSet);
 SysSockFdInit(hListen, stFdSet);
 stTv.tv_sec := 0;
@@ -86,6 +119,8 @@ SysSockSelect(SOCKET_FD_SETSIZE, ADR(stFdSet), 0, 0, ADR(stTv), ADR(diReady));
 IF diReady <= 0 OR NOT SysSockFdIsset(hListen, stFdSet) THEN
     RETURN;
 END_IF
+
+// Verbindung annehmen, nicht blockierend und ohne Nagle einstellen
 diLen := SIZEOF(stPeer);
 hNew := SysSockAccept(hListen, ADR(stPeer), ADR(diLen), ADR(udiResult));
 IF hNew = RTS_INVALID_HANDLE THEN
@@ -95,6 +130,8 @@ diParam := 1;
 SysSockIoctl(hNew, SOCKET_FIONBIO, ADR(diParam));
 diParam := 1;
 SysSockSetOption(hNew, SOCKET_IPPROTO_TCP, SOCKET_TCP_NODELAY, ADR(diParam), SIZEOF(diParam));
+
+// In den ersten freien Platz eintragen
 xStored := FALSE;
 FOR k := 0 TO GVL_MbConst.MB_SLAVE_CLIENTS - 1 DO
     IF NOT xStored AND aClients[k].hSocket = RTS_INVALID_HANDLE THEN
@@ -121,12 +158,17 @@ END_IF
 END_METHOD
 
 METHOD PRIVATE CloseAll
+// Alle Verbindungen und den lauschenden Socket schliessen
 VAR
     k : UINT;
 END_VAR
+
+// Verbindungen schliessen
 FOR k := 0 TO GVL_MbConst.MB_SLAVE_CLIENTS - 1 DO
     CloseClient(k);
 END_FOR
+
+// Lauschenden Socket schliessen
 IF hListen <> RTS_INVALID_HANDLE THEN
     SysSockClose(hListen);
     hListen := RTS_INVALID_HANDLE;
@@ -136,9 +178,11 @@ uiClients := 0;
 END_METHOD
 
 METHOD PRIVATE CloseClient
+// Verbindung k schliessen und Empfangspuffer verwerfen
 VAR_INPUT
     k : UINT;
 END_VAR
+
 IF aClients[k].hSocket <> RTS_INVALID_HANDLE THEN
     SysSockClose(aClients[k].hSocket);
     aClients[k].hSocket := RTS_INVALID_HANDLE;
@@ -146,12 +190,13 @@ END_IF
 aClients[k].uiRxLen := 0;
 END_METHOD
 
+METHOD FB_Exit : BOOL
 // Wird bei Download, Reset und Online-Change aufgerufen: Sockets freigeben,
 // sonst bleibt Port 502 belegt und der neue Slave kann nicht lauschen.
-METHOD FB_Exit : BOOL
 VAR_INPUT
     bInCopyCode : BOOL;   // TRUE: Instanz wird bei Online-Change kopiert
 END_VAR
+
 IF NOT bInCopyCode THEN
     CloseAll();
 END_IF
@@ -159,9 +204,11 @@ FB_Exit := TRUE;
 END_METHOD
 
 METHOD PRIVATE ListenError
+// Fehler beim Oeffnen merken, alles schliessen und Wartezeit tRetryDelay starten
 VAR_INPUT
     udiSysErr : UDINT;
 END_VAR
+
 xError := TRUE;
 eLastError := E_MbError.CONNECT_FAILED;
 udiLastSysError := udiSysErr;
@@ -170,15 +217,22 @@ xWaitRetry := TRUE;
 END_METHOD
 
 METHOD PRIVATE OpenListen
+// Lauschenden Socket auf uiPort anlegen (alle Netzwerkschnittstellen)
+
+// Socket anlegen
 hListen := SysSockCreate(SOCKET_AF_INET, SOCKET_STREAM, SOCKET_IPPROTO_TCP, ADR(udiResult));
 IF hListen = RTS_INVALID_HANDLE THEN
     ListenError(udiResult);
     RETURN;
 END_IF
+
+// Port sofort wiederverwendbar, nicht blockierend
 diParam := 1;
 SysSockSetOption(hListen, SOCKET_SOL, SOCKET_SO_REUSEADDR, ADR(diParam), SIZEOF(diParam));
 diParam := 1;
 SysSockIoctl(hListen, SOCKET_FIONBIO, ADR(diParam));
+
+// An Port binden
 stAddr.sin_family := SOCKET_AF_INET;
 stAddr.sin_port := WORD_TO_UINT(SysSockHtons(UINT_TO_WORD(uiPort)));
 stAddr.sin_addr.ulAddr := SOCKET_INADDR_ANY;
@@ -187,6 +241,8 @@ IF udiResult <> CmpErrors.Errors.ERR_OK THEN
     ListenError(udiResult);
     RETURN;
 END_IF
+
+// Lauschen starten
 udiResult := SysSockListen(hListen, UINT_TO_DINT(GVL_MbConst.MB_SLAVE_CLIENTS));
 IF udiResult <> CmpErrors.Errors.ERR_OK THEN
     ListenError(udiResult);
@@ -197,6 +253,7 @@ xError := FALSE;
 END_METHOD
 
 METHOD PRIVATE ServeClient
+// Verbindung k bedienen: Daten empfangen, vollstaendige Telegramme beantworten
 VAR_INPUT
     k : UINT;
 END_VAR
@@ -211,12 +268,14 @@ VAR
     j        : UINT;
     xDone    : BOOL;
 END_VAR
+
 // Leerlauf-Timeout
 IF tIdleTimeout > T#0S AND TIME() - aClients[k].tLastRx > tIdleTimeout THEN
     CloseClient(k);
     RETURN;
 END_IF
 
+// Ohne Warten pruefen, ob Daten anliegen
 SysSockFdZero(stFdSet);
 SysSockFdInit(aClients[k].hSocket, stFdSet);
 stTv.tv_sec := 0;
@@ -226,6 +285,8 @@ SysSockSelect(SOCKET_FD_SETSIZE, ADR(stFdSet), 0, 0, ADR(stTv), ADR(diReady));
 IF diReady <= 0 OR NOT SysSockFdIsset(aClients[k].hSocket, stFdSet) THEN
     RETURN;
 END_IF
+
+// Empfangen und an den Puffer anhaengen
 IF aClients[k].uiRxLen >= GVL_MbConst.MB_ADU_SIZE THEN
     aClients[k].uiRxLen := 0;
 END_IF
@@ -244,6 +305,7 @@ WHILE NOT xDone DO
     IF aClients[k].uiRxLen < 7 THEN
         xDone := TRUE;
     ELSE
+        // MBAP-Kopf pruefen: Protokoll-ID 0, plausible Laenge
         uiLen := BYTE_TO_UINT(aClients[k].abyRx[4]) * 256 + BYTE_TO_UINT(aClients[k].abyRx[5]);
         IF aClients[k].abyRx[2] <> 0 OR aClients[k].abyRx[3] <> 0 OR uiLen < 2 OR uiLen > GVL_MbConst.MB_ADU_SIZE - 6 THEN
             CloseClient(k);   // kein Modbus TCP
@@ -253,6 +315,7 @@ WHILE NOT xDone DO
         IF aClients[k].uiRxLen < uiFrame THEN
             xDone := TRUE;
         ELSE
+            // Telegramm vollstaendig: bei passender Unit-ID aus dem Abbild beantworten
             udiRequests := udiRequests + 1;
             IF xAnyUnitId OR aClients[k].abyRx[6] = byUnitId THEN
                 IF itfImage <> 0 THEN
@@ -262,6 +325,7 @@ WHILE NOT xDone DO
                     abyTx[8] := 4;     // Slave Device Failure: kein Abbild zugeordnet
                     uiResp := 2;
                 END_IF
+                // Antwort mit MBAP-Kopf senden
                 IF uiResp > 0 THEN
                     abyTx[0] := aClients[k].abyRx[0];          // Transaktions-ID zurueck
                     abyTx[1] := aClients[k].abyRx[1];
