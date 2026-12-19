@@ -13,6 +13,8 @@ Maßgeblich ist die Bibliothek in `library/`. Methoden und Properties stehen jew
 
 Stand: PA_Modbus 1.0.1.0 und PA_Modbus_Romutec 1.1.0.0 (14.12.2026). Der Quellcode von PA_Modbus ist seit 1.0.0.0 unverändert, 1.0.1.0 entfernt nur den leeren Projektinfo-Schlüssel „Placeholder“.
 
+Seit 19.12.2026 haben alle Bausteine (FB, FC, Interfaces) den Kopfkasten nach FB_BelimoEnergyValve und kommentierte Anweisungsblöcke. Die Logik ist unverändert.
+
 ## Geräteinstanzen (eigene Bibliotheken PA_Modbus_Romutec und PA_Modbus_Belimo)
 
 | Ordner | Inhalt |

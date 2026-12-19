@@ -1,7 +1,31 @@
-// Modbus-TCP-Kopf (Master/Client).
-// Besitzt die Verbindung und arbeitet die Auftraege der angemeldeten Value-Instanzen nacheinander ab.
-// Jeden Zyklus in derselben Task aufrufen wie die Value-Instanzen.
 FUNCTION_BLOCK FB_MbTcpMaster IMPLEMENTS I_MbMaster
+(*####################################################################################################################
+Erstellt durch:
+
+pAutomation.io
+Jens Pasch
+
+Bibliothek:		PA_Modbus (Namespace PAMB)
+Baustein:		FB_MbTcpMaster
+Lizenz:			Apache 2.0
+
+Compiler Version:	3.5.22.30
+
+Beschreibung:
+Modbus-TCP-Kopf (Master/Client) ueber SysSocket.
+Besitzt die Verbindung und arbeitet die Auftraege der angemeldeten Value-Instanzen nacheinander ab
+(Warteschlange, Timeout mit Wiederholungen, automatischer Wiederaufbau der Verbindung).
+Slaves mit wiederholtem Timeout werden ueber FB_MbDeviceStatus nur noch im Pruefintervall abgefragt.
+Jeden Zyklus in derselben Task aufrufen wie die Value-Instanzen.
+
+------Revisionsanzeiger------
+
+Version			Datum			Verantwortlicher								Bemerkung
+******************************************************************************************************************************************************************
+
+1.0.0			19.12.2026		Jens Pasch (pAutomation.io)						Erstellung (Stand PA_Modbus 1.0.1.0)
+
+####################################################################################################################*)
 VAR_INPUT
     xEnable          : BOOL;
     sIpAddress       : STRING(15) := '192.168.0.10';
@@ -50,8 +74,11 @@ VAR
     uiMbapLen   : UINT;
     eErr        : E_MbError;
 END_VAR
+
+// Schrittkette Verbindung und Auftragsbearbeitung
 CASE eState OF
 E_MbTcpState.DISABLED:
+    // Aus: wartende Auftraege abweisen, bei Freigabe Socket anlegen
     xConnected := FALSE;
     FailQueue(E_MbError.NOT_CONNECTED);
     IF xEnable THEN
@@ -60,6 +87,7 @@ E_MbTcpState.DISABLED:
     END_IF
 
 E_MbTcpState.CREATE:
+    // Socket anlegen, nicht blockierend und ohne Nagle einstellen, Verbindungsaufbau starten
     hSocket := SysSockCreate(SOCKET_AF_INET, SOCKET_STREAM, SOCKET_IPPROTO_TCP, ADR(udiResult));
     IF hSocket = RTS_INVALID_HANDLE THEN
         ConnectionError(E_MbError.CONNECT_FAILED, udiResult);
@@ -81,6 +109,7 @@ E_MbTcpState.CREATE:
     END_IF
 
 E_MbTcpState.CONNECTING:
+    // Verbindungsaufbau ueberwachen (tConnectTimeout)
     FailQueue(E_MbError.NOT_CONNECTED);
     tonTimer(IN := TRUE, PT := tConnectTimeout);
     // Verbindung fertig, sobald der Socket beschreibbar ist
@@ -91,6 +120,7 @@ E_MbTcpState.CONNECTING:
     diReady := 0;
     SysSockSelect(SOCKET_FD_SETSIZE, 0, ADR(stFdSet), 0, ADR(stTimeVal), ADR(diReady));
     IF diReady > 0 AND SysSockFdIsset(hSocket, stFdSet) THEN
+        // Ergebnis des Verbindungsaufbaus abfragen
         diParam := 0;
         diParamLen := SIZEOF(diParam);
         SysSockGetOption(hSocket, SOCKET_SOL, SOCKET_SO_ERROR, ADR(diParam), ADR(diParamLen));
@@ -108,6 +138,7 @@ E_MbTcpState.CONNECTING:
     END_IF
 
 E_MbTcpState.READY:
+    // Verbunden: naechsten Auftrag aus der Warteschlange holen und senden
     IF NOT xEnable THEN
         CloseSocket();
         eState := E_MbTcpState.DISABLED;
@@ -117,6 +148,7 @@ E_MbTcpState.READY:
         IF pJob <> 0 THEN
             pJob^.eState := E_MbJobState.BUSY;
             uiTry := 0;
+            // ausgefallene Slaves ausserhalb des Pruefintervalls sofort abweisen
             IF fbDevices.IsBlocked(pJob^.byUnitId) THEN
                 FinishJob(E_MbError.DEVICE_FAILED);
             ELSIF SendJob() THEN
@@ -126,6 +158,7 @@ E_MbTcpState.READY:
     END_IF
 
 E_MbTcpState.WAIT_RESPONSE:
+    // Antwort empfangen und pruefen (Transaktions-ID, MBAP-Laenge)
     tonTimer(IN := TRUE, PT := tResponseTimeout);
     CASE ReceiveAvailable() OF
     -1:
@@ -150,6 +183,7 @@ E_MbTcpState.WAIT_RESPONSE:
         END_IF
     END_CASE
 
+    // Timeout: wiederholen bis uiRetries, danach Auftrag mit TIMEOUT beenden
     IF eState = E_MbTcpState.WAIT_RESPONSE AND tonTimer.Q THEN
         udiTimeoutCount := udiTimeoutCount + 1;
         IF uiTry < uiRetries THEN
@@ -164,6 +198,7 @@ E_MbTcpState.WAIT_RESPONSE:
     END_IF
 
 E_MbTcpState.RECONNECT_WAIT:
+    // Nach Verbindungsfehler tReconnectDelay warten, dann neu verbinden
     xConnected := FALSE;
     FailQueue(E_MbError.NOT_CONNECTED);
     tonTimer(IN := TRUE, PT := tReconnectDelay);
@@ -176,12 +211,14 @@ E_MbTcpState.RECONNECT_WAIT:
     END_IF
 END_CASE
 
+// Fuellstand der Warteschlange (Ringpuffer)
 IF uiQHead >= uiQTail THEN
     uiQueueCount := uiQHead - uiQTail;
 ELSE
     uiQueueCount := GVL_MbConst.MB_QUEUE_SIZE - uiQTail + uiQHead;
 END_IF
 
+// Parameter an den Geraetestatus weitergeben und Diagnose sammeln
 fbDevices.uiFailLimit := uiFailLimit;
 fbDevices.tProbeInterval := tProbeInterval;
 stDiag.xConnected := xConnected;
@@ -197,6 +234,8 @@ stDiag.udiCrcErrors := 0;
 stDiag.uiFailedDevices := fbDevices.FailedCount();
 
 METHOD PRIVATE CloseSocket
+// Socket schliessen und Empfangspuffer verwerfen
+
 IF hSocket <> RTS_INVALID_HANDLE THEN
     SysSockClose(hSocket);
     hSocket := RTS_INVALID_HANDLE;
@@ -206,26 +245,33 @@ uiRxLen := 0;
 END_METHOD
 
 METHOD PRIVATE ConnectionError
+// Verbindungsfehler merken, Socket schliessen und in die Wartezeit fuer den Wiederaufbau wechseln
 VAR_INPUT
     eError    : E_MbError;
     udiSysErr : UDINT;
 END_VAR
+
+// Fehler ausgeben und zaehlen
 xError := TRUE;
 eLastError := eError;
 udiLastSysError := udiSysErr;
 udiErrorCount := udiErrorCount + 1;
+
+// Verbindung abbauen, Wiederaufbau nach tReconnectDelay
 CloseSocket();
 tonTimer(IN := FALSE);
 eState := E_MbTcpState.RECONNECT_WAIT;
 END_METHOD
 
 METHOD PRIVATE FailQueue
+// Alle wartenden Auftraege mit eError beenden und Warteschlange leeren
 VAR_INPUT
     eError : E_MbError;
 END_VAR
 VAR
     p : POINTER TO ST_MbJob;
 END_VAR
+
 WHILE uiQHead <> uiQTail DO
     p := aQueue[uiQTail];
     IF p <> 0 THEN
@@ -236,11 +282,12 @@ WHILE uiQHead <> uiQTail DO
 END_WHILE
 END_METHOD
 
-// Wird bei Download, Reset und Online-Change aufgerufen: Socket freigeben.
 METHOD FB_Exit : BOOL
+// Wird bei Download, Reset und Online-Change aufgerufen: Socket freigeben.
 VAR_INPUT
     bInCopyCode : BOOL;
 END_VAR
+
 IF NOT bInCopyCode THEN
     CloseSocket();
 END_IF
@@ -248,9 +295,11 @@ FB_Exit := TRUE;
 END_METHOD
 
 METHOD PRIVATE FinishJob
+// Aktuellen Auftrag mit Ergebnis eError abschliessen und Geraetestatus melden
 VAR_INPUT
     eError : E_MbError;
 END_VAR
+
 IF pJob <> 0 THEN
     pJob^.eError := eError;
     // Geraetestatus: Antwort = lebt, Timeout = keine Antwort
@@ -260,6 +309,7 @@ IF pJob <> 0 THEN
     E_MbError.TIMEOUT:
         fbDevices.Report(pJob^.byUnitId, FALSE);
     END_CASE
+    // Auftragsstatus setzen, Fehler zaehlen (DEVICE_FAILED nicht, das ist nur eine Rueckstellung)
     IF eError = E_MbError.NONE THEN
         pJob^.eState := E_MbJobState.DONE;
     ELSE
@@ -270,6 +320,8 @@ IF pJob <> 0 THEN
         END_IF
     END_IF
 END_IF
+
+// Auftrag freigeben, Zeitueberwachung stoppen
 pJob := 0;
 tonTimer(IN := FALSE);
 END_METHOD
@@ -279,6 +331,8 @@ METHOD PRIVATE ReceiveAvailable : INT
 VAR
     diRecv : __XINT;
 END_VAR
+
+// Ohne Warten pruefen, ob der Socket lesbar ist
 ReceiveAvailable := 0;
 SysSockFdZero(stFdSet);
 SysSockFdInit(hSocket, stFdSet);
@@ -289,6 +343,8 @@ SysSockSelect(SOCKET_FD_SETSIZE, ADR(stFdSet), 0, 0, ADR(stTimeVal), ADR(diReady
 IF diReady <= 0 OR NOT SysSockFdIsset(hSocket, stFdSet) THEN
     RETURN;
 END_IF
+
+// Ueberlauf verhindern, Daten an den Empfangspuffer anhaengen
 IF uiRxLen >= GVL_MbConst.MB_ADU_SIZE THEN
     uiRxLen := 0;
 END_IF
@@ -303,10 +359,13 @@ END_IF
 END_METHOD
 
 METHOD PRIVATE SendJob : BOOL
+// Aktuellen Auftrag als Modbus-TCP-Telegramm (MBAP-Kopf + PDU) senden; FALSE bei Fehler
 VAR
     uiPduLen : UINT;
     diSent   : __XINT;
 END_VAR
+
+// PDU hinter dem MBAP-Kopf aufbauen
 SendJob := FALSE;
 uiPduLen := FC_MbBuildPdu(pJob, ADR(abyTx[7]), GVL_MbConst.MB_ADU_SIZE - 7);
 IF uiPduLen = 0 THEN
@@ -314,6 +373,8 @@ IF uiPduLen = 0 THEN
     eState := E_MbTcpState.READY;
     RETURN;
 END_IF
+
+// MBAP-Kopf: Transaktions-ID, Protokoll-ID, Laenge, Unit-ID
 wTransId := wTransId + 1;
 abyTx[0] := WORD_TO_BYTE(SHR(wTransId, 8));
 abyTx[1] := WORD_TO_BYTE(wTransId);
@@ -324,12 +385,16 @@ abyTx[5] := WORD_TO_BYTE(UINT_TO_WORD(uiPduLen + 1));
 abyTx[6] := pJob^.byUnitId;
 uiTxLen := 7 + uiPduLen;
 uiRxLen := 0;
+
+// Senden, bei Fehler Verbindung neu aufbauen
 diSent := SysSockSend(hSocket, ADR(abyTx), uiTxLen, 0, ADR(udiResult));
 IF diSent <> uiTxLen THEN
     FinishJob(E_MbError.SEND_FAILED);
     ConnectionError(E_MbError.SEND_FAILED, udiResult);
     RETURN;
 END_IF
+
+// Gesendet: Antwortzeit ueberwachen
 udiTxCount := udiTxCount + 1;
 tonTimer(IN := FALSE);
 tonTimer(IN := TRUE, PT := tResponseTimeout);
@@ -337,12 +402,15 @@ SendJob := TRUE;
 END_METHOD
 
 METHOD Submit : BOOL
+// I_MbMaster: Auftrag in die Warteschlange stellen; FALSE, wenn nicht verbunden oder Warteschlange voll
 VAR_INPUT
     pJob : POINTER TO ST_MbJob;
 END_VAR
 VAR
     uiNext : UINT;
 END_VAR
+
+// Auftrag und Verbindung pruefen
 Submit := FALSE;
 IF pJob = 0 THEN
     RETURN;
@@ -352,12 +420,16 @@ IF NOT xConnected THEN
     pJob^.eState := E_MbJobState.ERROR;
     RETURN;
 END_IF
+
+// Platz im Ringpuffer pruefen
 uiNext := (uiQHead + 1) MOD GVL_MbConst.MB_QUEUE_SIZE;
 IF uiNext = uiQTail THEN
     pJob^.eError := E_MbError.QUEUE_FULL;
     pJob^.eState := E_MbJobState.ERROR;
     RETURN;
 END_IF
+
+// Auftrag einreihen
 pJob^.eError := E_MbError.NONE;
 pJob^.byException := 0;
 pJob^.eState := E_MbJobState.QUEUED;
@@ -367,6 +439,7 @@ Submit := TRUE;
 END_METHOD
 
 PROPERTY_GET IsConnected : BOOL
+// I_MbMaster: TRUE, solange die TCP-Verbindung steht
 IsConnected := xConnected;
 END_PROPERTY
 END_FUNCTION_BLOCK

@@ -1,8 +1,32 @@
-// Modbus-RTU-Kopf (Master) ueber RS-485.
-// Gleiche Schnittstelle wie FB_MbTcpMaster: Value-Instanzen bekommen ihn als itfMaster.
-// Port-Nummer = N aus /etc/codesyscontrol/CODESYSControl_User.cfg, [SysCom] Linux.Devicefile.N=/dev/tty...
-// Jeden Zyklus in derselben Task aufrufen wie die Value-Instanzen; kurze Taskzykluszeit (z. B. 2-5 ms) empfohlen.
 FUNCTION_BLOCK FB_MbRtuMaster IMPLEMENTS I_MbMaster
+(*####################################################################################################################
+Erstellt durch:
+
+pAutomation.io
+Jens Pasch
+
+Bibliothek:		PA_Modbus (Namespace PAMB)
+Baustein:		FB_MbRtuMaster
+Lizenz:			Apache 2.0
+
+Compiler Version:	3.5.22.30
+
+Beschreibung:
+Modbus-RTU-Kopf (Master) ueber RS-485 (SysCom).
+Gleiche Schnittstelle wie FB_MbTcpMaster: Value-Instanzen bekommen ihn als itfMaster.
+Warteschlange, Timeout mit Wiederholungen, CRC-Pruefung, Telegrammpause (3,5 Zeichen bzw. tMinGap),
+Broadcast (Unit-ID 0) nur fuer Schreibauftraege, automatisches Wiederoeffnen der Schnittstelle.
+Port-Nummer = N aus /etc/codesyscontrol/CODESYSControl_User.cfg, [SysCom] Linux.Devicefile.N=/dev/tty...
+Jeden Zyklus in derselben Task aufrufen wie die Value-Instanzen; kurze Taskzykluszeit (z. B. 2-5 ms) empfohlen.
+
+------Revisionsanzeiger------
+
+Version			Datum			Verantwortlicher								Bemerkung
+******************************************************************************************************************************************************************
+
+1.0.0			19.12.2026		Jens Pasch (pAutomation.io)						Erstellung (Stand PA_Modbus 1.0.1.0)
+
+####################################################################################################################*)
 VAR_INPUT
     xEnable          : BOOL;
     ePort            : SYS_COM_PORTS := SYS_COM_PORTS.SYS_COMPORT1;
@@ -55,8 +79,11 @@ VAR
     eErr        : E_MbError;
     xBroadcast  : BOOL;
 END_VAR
+
+// Schrittkette Schnittstelle und Auftragsbearbeitung
 CASE eState OF
 E_MbRtuState.DISABLED:
+    // Aus: wartende Auftraege abweisen, bei Freigabe Schnittstelle oeffnen
     xConnected := FALSE;
     FailQueue(E_MbError.NOT_CONNECTED);
     IF xEnable THEN
@@ -65,6 +92,7 @@ E_MbRtuState.DISABLED:
     END_IF
 
 E_MbRtuState.OPEN:
+    // Schnittstelle mit 8 Datenbit oeffnen
     stSettings.sPort := ePort;
     stSettings.ulBaudrate := eBaudrate;
     stSettings.byParity := eParity;
@@ -84,6 +112,7 @@ E_MbRtuState.OPEN:
         ELSE
             tGap := UDINT_TO_TIME(38500 / TO_UDINT(eBaudrate) + 1);
         END_IF
+        // wirksame Pause = groesserer Wert aus 3,5 Zeichen und tMinGap
         IF tMinGap > tGap THEN
             tGapRun := tMinGap;
         ELSE
@@ -95,6 +124,7 @@ E_MbRtuState.OPEN:
     END_IF
 
 E_MbRtuState.READY:
+    // Bereit: naechsten Auftrag aus der Warteschlange holen und senden
     IF NOT xEnable THEN
         ClosePort();
         eState := E_MbRtuState.DISABLED;
@@ -110,6 +140,7 @@ E_MbRtuState.READY:
             ELSIF fbDevices.IsBlocked(pCurJob^.byUnitId) THEN
                 FinishJob(E_MbError.DEVICE_FAILED);
             ELSIF SendJob() THEN
+                // Broadcast hat keine Antwort: sofort fertig, danach tBroadcastDelay Pause
                 IF xBroadcast THEN
                     FinishJob(E_MbError.NONE);
                     StartGap(tBroadcastDelay);
@@ -121,6 +152,7 @@ E_MbRtuState.READY:
     END_IF
 
 E_MbRtuState.WAIT_RESPONSE:
+    // Antwort sammeln, bei erwarteter Laenge CRC und Adresse pruefen
     tonTimer(IN := TRUE, PT := tResponseTimeout);
     ReadAvailable();
     uiExpLen := FC_MbExpectedRtuLen(ADR(abyRx), uiRxLen, pCurJob^.byFunction);
@@ -141,6 +173,7 @@ E_MbRtuState.WAIT_RESPONSE:
         END_IF
     END_IF
 
+    // Timeout: wiederholen bis uiRetries, danach Auftrag mit TIMEOUT beenden
     IF eState = E_MbRtuState.WAIT_RESPONSE AND tonTimer.Q THEN
         udiTimeoutCount := udiTimeoutCount + 1;
         IF uiTry < uiRetries THEN
@@ -153,6 +186,7 @@ E_MbRtuState.WAIT_RESPONSE:
     END_IF
 
 E_MbRtuState.GAP:
+    // Telegrammpause abwarten
     tonGap(IN := TRUE);
     IF tonGap.Q THEN
         tonGap(IN := FALSE);
@@ -160,6 +194,7 @@ E_MbRtuState.GAP:
     END_IF
 
 E_MbRtuState.REOPEN_WAIT:
+    // Nach Schnittstellenfehler tReopenDelay warten, dann neu oeffnen
     xConnected := FALSE;
     FailQueue(E_MbError.NOT_CONNECTED);
     tonTimer(IN := TRUE, PT := tReopenDelay);
@@ -172,12 +207,14 @@ E_MbRtuState.REOPEN_WAIT:
     END_IF
 END_CASE
 
+// Fuellstand der Warteschlange (Ringpuffer)
 IF uiQHead >= uiQTail THEN
     uiQueueCount := uiQHead - uiQTail;
 ELSE
     uiQueueCount := GVL_MbConst.MB_QUEUE_SIZE - uiQTail + uiQHead;
 END_IF
 
+// Parameter an den Geraetestatus weitergeben und Diagnose sammeln
 fbDevices.uiFailLimit := uiFailLimit;
 fbDevices.tProbeInterval := tProbeInterval;
 stDiag.xConnected := xConnected;
@@ -193,6 +230,8 @@ stDiag.udiCrcErrors := udiCrcErrors;
 stDiag.uiFailedDevices := fbDevices.FailedCount();
 
 METHOD PRIVATE ClosePort
+// Schnittstelle schliessen und Empfangspuffer verwerfen
+
 IF hCom <> RTS_INVALID_HANDLE THEN
     SysComClose(hCom);
     hCom := RTS_INVALID_HANDLE;
@@ -202,12 +241,14 @@ uiRxLen := 0;
 END_METHOD
 
 METHOD PRIVATE FailQueue
+// Alle wartenden Auftraege mit eError beenden und Warteschlange leeren
 VAR_INPUT
     eError : E_MbError;
 END_VAR
 VAR
     p : POINTER TO ST_MbJob;
 END_VAR
+
 WHILE uiQHead <> uiQTail DO
     p := aQueue[uiQTail];
     IF p <> 0 THEN
@@ -218,11 +259,12 @@ WHILE uiQHead <> uiQTail DO
 END_WHILE
 END_METHOD
 
-// Wird bei Download, Reset und Online-Change aufgerufen: Schnittstelle freigeben.
 METHOD FB_Exit : BOOL
+// Wird bei Download, Reset und Online-Change aufgerufen: Schnittstelle freigeben.
 VAR_INPUT
     bInCopyCode : BOOL;
 END_VAR
+
 IF NOT bInCopyCode THEN
     ClosePort();
 END_IF
@@ -230,9 +272,11 @@ FB_Exit := TRUE;
 END_METHOD
 
 METHOD PRIVATE FinishJob
+// Aktuellen Auftrag mit Ergebnis eError abschliessen und Geraetestatus melden
 VAR_INPUT
     eError : E_MbError;
 END_VAR
+
 IF pCurJob <> 0 THEN
     pCurJob^.eError := eError;
     // Geraetestatus: Antwort = lebt, Timeout = keine Antwort
@@ -242,6 +286,7 @@ IF pCurJob <> 0 THEN
     E_MbError.TIMEOUT:
         fbDevices.Report(pCurJob^.byUnitId, FALSE);
     END_CASE
+    // Auftragsstatus setzen, Fehler zaehlen (DEVICE_FAILED nicht, das ist nur eine Rueckstellung)
     IF eError = E_MbError.NONE THEN
         pCurJob^.eState := E_MbJobState.DONE;
     ELSE
@@ -252,28 +297,38 @@ IF pCurJob <> 0 THEN
         END_IF
     END_IF
 END_IF
+
+// Auftrag freigeben, Zeitueberwachung stoppen
 pCurJob := 0;
 tonTimer(IN := FALSE);
 END_METHOD
 
 METHOD PRIVATE PortError
+// Schnittstellenfehler merken, Port schliessen und in die Wartezeit fuer das Wiederoeffnen wechseln
 VAR_INPUT
     eError    : E_MbError;
     udiSysErr : UDINT;
 END_VAR
+
+// Fehler ausgeben und zaehlen
 xError := TRUE;
 eLastError := eError;
 udiLastSysError := udiSysErr;
 udiErrorCount := udiErrorCount + 1;
+
+// Schnittstelle schliessen, Wiederoeffnen nach tReopenDelay
 ClosePort();
 tonTimer(IN := FALSE);
 eState := E_MbRtuState.REOPEN_WAIT;
 END_METHOD
 
 METHOD PRIVATE ReadAvailable
+// Vorhandene Byte ohne Warten lesen und an den Empfangspuffer anhaengen
 VAR
     udiRead : UDINT;
 END_VAR
+
+// Ueberlauf verhindern, dann lesen
 IF uiRxLen >= GVL_MbConst.MB_ADU_SIZE THEN
     uiRxLen := 0;
 END_IF
@@ -284,10 +339,13 @@ END_IF
 END_METHOD
 
 METHOD PRIVATE SendJob : BOOL
+// Aktuellen Auftrag als RTU-Telegramm (Adresse + PDU + CRC) senden; FALSE bei Fehler
 VAR
     uiPduLen  : UINT;
     udiSent   : UDINT;
 END_VAR
+
+// Slave-Adresse und PDU aufbauen
 SendJob := FALSE;
 abyTx[0] := pCurJob^.byUnitId;
 uiPduLen := FC_MbBuildPdu(pCurJob, ADR(abyTx[1]), GVL_MbConst.MB_ADU_SIZE - 3);
@@ -296,10 +354,14 @@ IF uiPduLen = 0 THEN
     eState := E_MbRtuState.READY;
     RETURN;
 END_IF
+
+// CRC anhaengen
 wCrc := FC_MbCrc16(ADR(abyTx), 1 + uiPduLen);
 abyTx[1 + uiPduLen] := WORD_TO_BYTE(wCrc);              // CRC Low-Byte zuerst
 abyTx[2 + uiPduLen] := WORD_TO_BYTE(SHR(wCrc, 8));
 uiTxLen := 3 + uiPduLen;
+
+// Empfang leeren und senden, bei Fehler Schnittstelle neu oeffnen
 SysComPurge(hCom);                                       // alte Bytes verwerfen
 uiRxLen := 0;
 udiSent := SysComWrite(hCom, ADR(abyTx), uiTxLen, 0, ADR(udiResult));
@@ -308,6 +370,8 @@ IF udiSent <> uiTxLen THEN
     PortError(E_MbError.SEND_FAILED, udiResult);
     RETURN;
 END_IF
+
+// Gesendet: Antwortzeit ueberwachen
 udiTxCount := udiTxCount + 1;
 tonTimer(IN := FALSE);
 tonTimer(IN := TRUE, PT := tResponseTimeout);
@@ -315,20 +379,25 @@ SendJob := TRUE;
 END_METHOD
 
 METHOD PRIVATE StartGap
+// Telegrammpause tPause starten (Schritt GAP)
 VAR_INPUT
     tPause : TIME;
 END_VAR
+
 tonGap(IN := FALSE, PT := tPause);
 eState := E_MbRtuState.GAP;
 END_METHOD
 
 METHOD Submit : BOOL
+// I_MbMaster: Auftrag in die Warteschlange stellen; FALSE, wenn Schnittstelle zu oder Warteschlange voll
 VAR_INPUT
     pJob : POINTER TO ST_MbJob;
 END_VAR
 VAR
     uiNext : UINT;
 END_VAR
+
+// Auftrag und Schnittstelle pruefen
 Submit := FALSE;
 IF pJob = 0 THEN
     RETURN;
@@ -338,12 +407,16 @@ IF NOT xConnected THEN
     pJob^.eState := E_MbJobState.ERROR;
     RETURN;
 END_IF
+
+// Platz im Ringpuffer pruefen
 uiNext := (uiQHead + 1) MOD GVL_MbConst.MB_QUEUE_SIZE;
 IF uiNext = uiQTail THEN
     pJob^.eError := E_MbError.QUEUE_FULL;
     pJob^.eState := E_MbJobState.ERROR;
     RETURN;
 END_IF
+
+// Auftrag einreihen
 pJob^.eError := E_MbError.NONE;
 pJob^.byException := 0;
 pJob^.eState := E_MbJobState.QUEUED;
@@ -353,6 +426,7 @@ Submit := TRUE;
 END_METHOD
 
 PROPERTY_GET IsConnected : BOOL
+// I_MbMaster: TRUE, solange die Schnittstelle geoeffnet ist
 IsConnected := xConnected;
 END_PROPERTY
 END_FUNCTION_BLOCK
