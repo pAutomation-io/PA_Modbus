@@ -20,3 +20,9 @@ Seit 19.12.2026 haben alle Bausteine (FB, FC, Interfaces) den Kopfkasten nach FB
 | Ordner | Inhalt |
 |---|---|
 | `Devices/romutec` | Basisbaustein, romod 16DI/8DO/8DO-R/4DIO-R/4DO-R/8AO/8AI/4DI2DO-R-3P, FBX-8UX2DO-R, Konfig- und Datenstrukturen, siehe [README](Devices/romutec/README.md) |
+
+## Geräteinstanzen (eigene Bibliothek PA_Modbus_SplusS)
+
+| Ordner | Inhalt |
+|---|---|
+| `Devices/spluss` | S+S Regeltechnik: THERMASGARD, HYGRASGARD, AERASGARD, PREMASGARD, LCD-SHD, RYMASKON 500/700, siehe [README](Devices/spluss/README.md) |
