@@ -15,8 +15,9 @@ Herausgeber: **pAutomation.io**
 - Signalaufbereitung je Kanal in allen Geräteinstanzen: Kennlinie, Offset, Grenzwert, Filter, Negation, Verzögerung, Softwarehand (`src/Signal`)
 - Gerätestatus: ausgefallene Teilnehmer werden nur noch im Prüfintervall abgefragt
 - Diagnose je Kopf und je Wert, sauberes Freigeben von Socket/COM bei Download und Online-Change
-- Geräteinstanzen für romutec romod-Module (16DI, 8DO, 8DO-R, 4DIO-R, 4DO-R, 8AO, 8AI, 4DI2DO-R-3P) und FBX-8UX2DO-R in der eigenen Bibliothek PA_Modbus_Romutec (Namespace `PAMBR`)
-- Geräteinstanzen für Belimo (Stellantriebe ..24A-MOD, PR..-Antriebe, VAV-Compact, 2-Weg-EPIV FW 3 und FW 4, 6-Weg-EPIV, Energy Valve, CQ24A-BAC, VAV-Universal VRU, Raumbediengerät P-22RT) als Quellcode für die Bibliothek PA_Modbus_Belimo, siehe `src/Devices/belimo`
+- Geräteinstanzen für romutec romod-Module (16DI, 8DO, 8DO-R, 4DIO-R, 4DO-R, 8AO, 8AI, 4DI2DO-R-3P), FBX-8UX2DO-R und FBM-Module in der eigenen Bibliothek PA_Modbus_Romutec (Namespace `PAMBR`)
+- Geräteinstanzen für Belimo (Stellantriebe ..24A-MOD, PR..-Antriebe, VAV-Compact, 2-Weg-EPIV FW 3 und FW 4, 6-Weg-EPIV, Energy Valve, CQ24A-BAC, VAV-Universal VRU, Raumbediengerät P-22RT) in der eigenen Bibliothek PA_Modbus_Devices (Namespace `PAMBD`), siehe `src/Devices/belimo`
+- Geräteinstanzen für S+S Regeltechnik und Grundfos MAGNA3, ebenfalls in PA_Modbus_Devices, siehe `src/Devices/spluss` und `src/Devices/grundfos`
 
 ## Systemvoraussetzungen
 
@@ -27,7 +28,7 @@ Herausgeber: **pAutomation.io**
 
 | Ordner | Inhalt |
 |---|---|
-| `library/` | `PA_Modbus.library` und `PA_Modbus_Romutec.library` |
+| `library/` | `PA_Modbus.library`, `PA_Modbus_Romutec.library` und `PA_Modbus_Devices.library` |
 | `examples/` | Beispiel- und Testprojekt `Universal_Modbus.project` |
 | `src/` | Quellcode als Text (Structured Text), damit Änderungen in Git lesbar sind |
 | `docs/` | Benutzerhandbuch (PDF) |
@@ -56,7 +57,7 @@ Details stehen im [Benutzerhandbuch](docs/PA_Modbus_Benutzerhandbuch.pdf).
 
 ## Lizenz
 
-PA_Modbus ist Open Source unter der [Apache License 2.0](LICENSE). Das gilt für den Treiber und für die Geräteinstanzen (PA_Modbus_Romutec). Du darfst den Code frei nutzen, ändern und weitergeben, auch kommerziell. Bitte behalte dabei die Hinweise aus [NOTICE](NOTICE) bei.
+PA_Modbus ist Open Source unter der [Apache License 2.0](LICENSE). Das gilt für den Treiber und für die Geräteinstanzen (PA_Modbus_Romutec, PA_Modbus_Devices). Du darfst den Code frei nutzen, ändern und weitergeben, auch kommerziell. Bitte behalte dabei die Hinweise aus [NOTICE](NOTICE) bei.
 
 © 2026 pAutomation.io
 
