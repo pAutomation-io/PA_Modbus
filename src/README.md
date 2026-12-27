@@ -26,3 +26,9 @@ Seit 19.12.2026 haben alle Bausteine (FB, FC, Interfaces) den Kopfkasten nach FB
 | Ordner | Inhalt |
 |---|---|
 | `Devices/grundfos` | Grundfos MAGNA3 (Einzelpumpe) über CIM 200/500, siehe [README](Devices/grundfos/README.md) |
+
+## Geräteinstanzen (eigene Bibliothek PA_Modbus_SplusS)
+
+| Ordner | Inhalt |
+|---|---|
+| `Devices/spluss` | S+S Regeltechnik: THERMASGARD, HYGRASGARD, AERASGARD, PREMASGARD, LCD-SHD, RYMASKON 500/700, siehe [README](Devices/spluss/README.md) |
