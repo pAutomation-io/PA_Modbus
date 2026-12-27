@@ -14,7 +14,7 @@ Maßgeblich ist die Bibliothek in `library/`. Methoden und Properties stehen jew
 
 Stand: PA_Modbus 1.0.1.0 und PA_Modbus_Romutec 1.1.0.0 (14.12.2026). Die FBM-Bausteine und `CFG_MAX` = 60 in `FB_RomodBase` kommen mit PA_Modbus_Romutec 1.2.0.0. Der Quellcode von PA_Modbus ist seit 1.0.0.0 unverändert, 1.0.1.0 entfernt nur den leeren Projektinfo-Schlüssel „Placeholder“.
 
-`Signal/` kommt mit PA_Modbus 1.1.0.0. Die Gerätebausteine in `Devices/` brauchen seit 27.12.2026 diese Version. `library/` enthält noch die älteren Stände.
+`Signal/` kommt mit PA_Modbus 1.1.0.0. Die Gerätebausteine in `Devices/` brauchen seit 27.12.2026 diese Version. `library/` enthält noch die älteren Stände. Gebaut werden die Bibliotheken mit `tools/bibliotheken_bauen.py`: PA_Modbus 1.1.0.0, PA_Modbus_Romutec 1.3.0.0 und PA_Modbus_Devices 1.1.0.0 (S+S, Grundfos und Belimo zusammen, Namespace PAMBD).
 
 Seit 19.12.2026 haben alle Bausteine (FB, FC, Interfaces) den Kopfkasten nach FB_BelimoEnergyValve und kommentierte Anweisungsblöcke. Die Logik ist unverändert.
 

@@ -9,3 +9,8 @@
 *.backup
 *.project.backup
 _lock_*
+
+# Bau der Bibliotheken (tools/bibliotheken_bauen.py)
+/basis/
+/ausgabe/
+__pycache__/
