@@ -8,7 +8,7 @@ Aufbau wie bei `PA_Modbus_Romutec`: Jede Instanz bekommt den Kopf (`PAMB.FB_MbRt
 |---|---|---|
 | `FB_GrundfosMagna3` | MAGNA3 Einzelpumpe ¹ | CIM 200 (Modbus RTU) oder CIM 500 (Modbus TCP) |
 
-¹ Noch nicht übersetzt und nicht an einer Pumpe getestet.
+¹ In CODESYS übersetzt und in der Simulation geprüft, noch nicht an einer Pumpe getestet.
 
 Quelle der Registerbelegung: Grundfos-Funktionsprofil „Modbus for Grundfos pumps“, 98367081 05.2025
 (CIM/CIU 200 Modbus RTU, CIM/CIU 500 Modbus TCP). Das Datenblatt selbst liegt nicht im Repo.
