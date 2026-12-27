@@ -15,7 +15,7 @@ Stand: PA_Modbus 1.0.1.0 und PA_Modbus_Romutec 1.1.0.0 (14.12.2026). Die FBM-Bau
 
 Seit 19.12.2026 haben alle Bausteine (FB, FC, Interfaces) den Kopfkasten nach FB_BelimoEnergyValve und kommentierte Anweisungsblöcke. Die Logik ist unverändert.
 
-## Geräteinstanzen (eigene Bibliothek PA_Modbus_Romutec)
+## Geräteinstanzen (eigene Bibliotheken PA_Modbus_Romutec und PA_Modbus_Belimo)
 
 | Ordner | Inhalt |
 |---|---|
@@ -32,3 +32,5 @@ Seit 19.12.2026 haben alle Bausteine (FB, FC, Interfaces) den Kopfkasten nach FB
 | Ordner | Inhalt |
 |---|---|
 | `Devices/spluss` | S+S Regeltechnik: THERMASGARD, HYGRASGARD, AERASGARD, PREMASGARD, LCD-SHD, RYMASKON 500/700, siehe [README](Devices/spluss/README.md) |
+
+| `Devices/belimo` | Basis, Luft-/Wasserantriebe ..24A-MOD, PR..-Antriebe, VAV-Compact, 2-Weg-EPIV (FW 3 und FW 4), 6-Weg-EPIV, Energy Valve, CQ24A-BAC, VAV-Universal VRU, Raumbediengerät P-22RT, siehe [README](Devices/belimo/README.md) |
