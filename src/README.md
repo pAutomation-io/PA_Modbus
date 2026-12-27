@@ -12,9 +12,9 @@ Maßgeblich ist die Bibliothek in `library/`. Methoden und Properties stehen jew
 | `Rtu/` | Modbus-RTU-Master `FB_MbRtuMaster` |
 | `Slave/` | Registerabbild, TCP-/RTU-Slave, `FB_MbSlaveValue` |
 
-Stand: PA_Modbus 1.0.1.0 und PA_Modbus_Romutec 1.1.0.0 (14.12.2026). Die FBM-Bausteine und `CFG_MAX` = 60 in `FB_RomodBase` kommen mit PA_Modbus_Romutec 1.2.0.0. Der Quellcode von PA_Modbus ist seit 1.0.0.0 unverändert, 1.0.1.0 entfernt nur den leeren Projektinfo-Schlüssel „Placeholder“.
+Stand: PA_Modbus 1.1.0.0, PA_Modbus_Romutec 1.3.0.0 und PA_Modbus_Devices 1.1.0.0 (27.12.2026). PA_Modbus_Devices (Namespace PAMBD) enthält S+S, Grundfos und Belimo zusammen.
 
-`Signal/` kommt mit PA_Modbus 1.1.0.0. Die Gerätebausteine in `Devices/` brauchen seit 27.12.2026 diese Version. `library/` enthält noch die älteren Stände. Gebaut werden die Bibliotheken mit `tools/bibliotheken_bauen.py`: PA_Modbus 1.1.0.0, PA_Modbus_Romutec 1.3.0.0 und PA_Modbus_Devices 1.1.0.0 (S+S, Grundfos und Belimo zusammen, Namespace PAMBD).
+`Signal/` kommt mit PA_Modbus 1.1.0.0. Die Gerätebausteine in `Devices/` brauchen seit 27.12.2026 diese Version. Gebaut werden die Bibliotheken mit `tools/bibliotheken_bauen.py`.
 
 Seit 19.12.2026 haben alle Bausteine (FB, FC, Interfaces) den Kopfkasten nach FB_BelimoEnergyValve und kommentierte Anweisungsblöcke. Die Logik ist unverändert.
 
@@ -24,19 +24,19 @@ Seit 19.12.2026 haben alle Bausteine (FB, FC, Interfaces) den Kopfkasten nach FB
 |---|---|
 | `Devices/romutec` | Basisbaustein, romod 16DI/8DO/8DO-R/4DIO-R/4DO-R/8AO/8AI/4DI2DO-R-3P, FBX-8UX2DO-R, FBM-4DI2DO-R/4DI4DO-RS/2DI1DO-R/8DI/4DI, Konfig- und Datenstrukturen, siehe [README](Devices/romutec/README.md) |
 
-## Geräteinstanzen (eigene Bibliothek PA_Modbus_Grundfos)
+## Geräteinstanzen Grundfos (Bibliothek PA_Modbus_Devices)
 
 | Ordner | Inhalt |
 |---|---|
 | `Devices/grundfos` | Grundfos MAGNA3 (Einzelpumpe) über CIM 200/500, siehe [README](Devices/grundfos/README.md) |
 
-## Geräteinstanzen (eigene Bibliothek PA_Modbus_SplusS)
+## Geräteinstanzen S+S (Bibliothek PA_Modbus_Devices)
 
 | Ordner | Inhalt |
 |---|---|
 | `Devices/spluss` | S+S Regeltechnik: THERMASGARD, HYGRASGARD, AERASGARD, PREMASGARD, LCD-SHD, RYMASKON 500/700, siehe [README](Devices/spluss/README.md) |
 
-## Geräteinstanzen (eigene Bibliothek PA_Modbus_Belimo)
+## Geräteinstanzen Belimo (Bibliothek PA_Modbus_Devices)
 
 | Ordner | Inhalt |
 |---|---|
