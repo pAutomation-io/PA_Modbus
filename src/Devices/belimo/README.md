@@ -68,3 +68,7 @@ die Belimo-Typen mit `PAMBB.` qualifizieren. Alle 10 Beispiele sind in Universal
 Ohne Belimo-Registerbeschreibung und deshalb noch nicht umgesetzt: Energy Valve mit Firmware 3.x (EV..F), 6-Weg-PI-Zonenventil
 C6..QP-B und VSR24A-LP1-MOD. Energy Valve FW 4.0/4.1 sollte mit `FB_BelimoEnergyValve` laufen, ist aber nicht gegen eine
 eigene Doku geprüft.
+
+## Signalaufbereitung
+
+Sollwert (`stSigSetpoint`) und die wichtigsten Messwerte (`stSigFlow`, `stSigSensor1` …) lassen sich aufbereiten. Einstellungen und Hinweise: [Signal/README](../../Signal/README.md). Ohne Einstellung bleiben alle Werte unverändert. Braucht PA_Modbus 1.1.0.0.

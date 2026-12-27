@@ -17,6 +17,8 @@ Nach S+S-Anleitung 35400.
   FC 04  3x0001..3x0009  Temperatur 4 s / 32 s, rel. Feuchte 4 s / 32 s, Sollwert-Potentiometer,
                          Taupunkt, absolute Feuchte, Mischungsverhaeltnis, Enthalpie (Signed 16 Bit, 0,1)
 rSetpointPot nur bei der Variante P (mit Potentiometer), sonst ohne Bedeutung.
+Messwerte lassen sich ueber stSig... aufbereiten (Kennlinie, Offset, Grenzwert, Filter, Softwarehand).
+Die im Geraet gefilterten Werte (...1s, ...10s, ...32s) bleiben unveraendert.
 
 ------Revisionsanzeiger------
 
@@ -24,6 +26,7 @@ Version			Datum			Verantwortlicher								Bemerkung
 ******************************************************************************************************************************************************************
 
 1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+1.1.0			27.12.2026		Jens Pasch (pAutomation.io)						Signalaufbereitung ergaenzt (ab PA_Modbus 1.1.0.0)
 
 ####################################################################################################################*)
 VAR_INPUT
@@ -33,6 +36,8 @@ VAR_INPUT
     tInterval   : TIME := T#2S;        // Abfragezyklus der Messwerte
     iAddrOffset : INT := 0;            // Korrektur, falls Werte um ein Register verschoben ankommen (+1 / -1)
     tResend     : TIME := T#10M;       // Schreibwerte zyklisch neu senden, T#0S = nur bei Wiederkehr
+    stSigTemp     : PAMB.ST_MbAnaCfg;   // Aufbereitung Temperatur
+    stSigHumidity : PAMB.ST_MbAnaCfg;   // Aufbereitung relative Feuchte
 END_VAR
 VAR_OUTPUT
     xOnline : BOOL;                    // Geraet antwortet auf die zyklische Abfrage
@@ -50,9 +55,14 @@ VAR_OUTPUT
     rMixingRatio : REAL;   // Mischungsverhaeltnis [g/kg]
     rEnthalpy    : REAL;   // Enthalpie [kJ/kg]
     aiRaw        : ARRAY[1..9] OF INT;   // Rohwerte 3x0001..3x0009
+    xLimTemp        : BOOL;   // Grenzwert verletzt: Temperatur
+    xLimHumidity    : BOOL;   // Grenzwert verletzt: relative Feuchte
+    xOverrideActive : BOOL;   // mindestens ein Signal auf Softwarehand
 END_VAR
 VAR
     fbIr : PAMB.FB_MbValue;
+    fbSigTemp     : PAMB.FB_MbAnaSignal;
+    fbSigHumidity : PAMB.FB_MbAnaSignal;
 END_VAR
 // Anschluesse an die Basis uebergeben und Basis aufrufen (Neusenden bei Wiederkehr, Fehlersammlung)
 CopyIn(xEnable := xEnable, iAddrOffset := iAddrOffset, tResend := tResend);
@@ -76,5 +86,23 @@ rEnthalpy    := Scale(aiRaw[9], 0.1);
 
 // Fehler aller Wert-Bausteine einsammeln, Online-Status aus der Hauptabfrage, Ausgaenge setzen
 SetOnline(fbIr);
+
+// Messwerte aufbereiten (Vorgabe: unveraendert)
+fbSigTemp(
+    rIn         := rTemp,
+    xValid      := xBaseOnline,
+    stCfg       := stSigTemp,
+    rOut        => rTemp,
+    xLimitAlarm => xLimTemp);
+fbSigHumidity(
+    rIn         := rHumidity,
+    xValid      := xBaseOnline,
+    stCfg       := stSigHumidity,
+    rOut        => rHumidity,
+    xLimitAlarm => xLimHumidity);
+xOverrideActive := fbSigTemp.xManualActive
+                   OR fbSigHumidity.xManualActive;
+
+// Status auf die Ausgaenge legen
 xOnline := xBaseOnline; xError := xBaseError; eError := eBaseError;
 END_FUNCTION_BLOCK

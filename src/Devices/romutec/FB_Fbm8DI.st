@@ -17,6 +17,7 @@ Digitaleingaenge mit 32-Bit-Zaehlern, alles in einem Telegramm (R5501..R5517). A
 Das Aenderungsflag R5500 wird nicht gelesen, weil das Lesen es loescht.
 Lampentest gibt es an den FBM-Modulen nicht, xLampTest ist ohne Wirkung.
 Kopf an itfMaster: PAMB.FB_MbRtuMaster direkt oder PAMB.FB_MbTcpMaster ueber ein Gateway Modbus TCP/RTU.
+Digitaleingaenge lassen sich ueber astDi aufbereiten (Negation, Verzoegerung, Softwarehand).
 
 ------Revisionsanzeiger------
 
@@ -24,16 +25,19 @@ Version			Datum			Verantwortlicher								Bemerkung
 ******************************************************************************************************************************************************************
 
 1.0.0			27.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+1.1.0			27.12.2026		Jens Pasch (pAutomation.io)						Signalaufbereitung ergaenzt (ab PA_Modbus 1.1.0.0)
 
 ####################################################################################################################*)
 VAR_INPUT
     xResetCounters : BOOL;                      // Flanke: alle Zaehler auf 0
     stConfig       : ST_Fbm8DICfg;              // schreiben mit Flanke xWriteConfig
+    astDi : ARRAY[1..8] OF PAMB.ST_MbBinCfg;   // Aufbereitung je DI: Negation, Verzoegerung, Softwarehand
 END_VAR
 VAR_OUTPUT
     axDI           : ARRAY[1..8] OF BOOL;       // DI 1..8
     audiCounter    : ARRAY[1..8] OF UDINT;      // Zaehler (nur DC-Signale, nicht nullspannungssicher)
     stConfigActual : ST_Fbm8DICfg;              // im Modul gelesene Konfiguration
+    xOverrideActive : BOOL;   // mindestens ein Kanal auf Softwarehand
 END_VAR
 VAR
     fbRead   : PAMB.FB_MbValue;
@@ -42,6 +46,7 @@ VAR
     wModCmd  : WORD := 30;                      // R6: alle Zaehler auf 0
     uiCount  : UINT;
     uiN      : UINT;
+    afbSigDi : ARRAY[1..8] OF PAMB.FB_MbBinSignal;
 END_VAR
 
 // Geraeteparameter fuer die Basis, kein Lampentest, Konfiguration mit FC 16 schreiben
@@ -79,6 +84,16 @@ uiCount := SEL(uiModuleType = 25507, UINT#8, UINT#4);
 WordToBits(wValue := awRead[0], pBits := ADR(axDI[1]), uiCount := uiCount);
 FOR uiN := 1 TO uiCount DO
     audiCounter[uiN] := WORD_TO_UDINT(awRead[2 * uiN - 1]) + SHL(WORD_TO_UDINT(awRead[2 * uiN]), 16);
+END_FOR
+
+// Digitaleingaenge aufbereiten (Vorgabe: unveraendert)
+xOverrideActive := FALSE;
+FOR uiN := 1 TO uiCount DO
+    afbSigDi[uiN](
+        xIn   := axDI[uiN],
+        stCfg := astDi[uiN],
+        xOut  => axDI[uiN]);
+    xOverrideActive := xOverrideActive OR afbSigDi[uiN].xManualActive;
 END_FOR
 
 // Zaehler zuruecksetzen: Befehl 30 an R6 (FC 06)

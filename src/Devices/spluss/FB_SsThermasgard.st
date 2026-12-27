@@ -19,6 +19,8 @@ Nach S+S-Anleitungen 44700 (xx-Modbus-SD), 36000 (xx-Modbus-T3), 31200 (THERMASG
   FC 02  1x0001..1x0002  Fuehlerbruch / Fuehlerkurzschluss
   FC 05  0x0002          Einheitensystem 0 = SI (Grad C), 1 = imperial (Grad F)
 Im Fehlerfall liefert der Fuehler 999,9 (Bruch) bzw. -99,9 (Kurzschluss).
+Messwerte lassen sich ueber stSig... aufbereiten (Kennlinie, Offset, Grenzwert, Filter, Softwarehand).
+Die im Geraet gefilterten Werte (...1s, ...10s, ...32s) bleiben unveraendert.
 
 ------Revisionsanzeiger------
 
@@ -26,6 +28,7 @@ Version			Datum			Verantwortlicher								Bemerkung
 ******************************************************************************************************************************************************************
 
 1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+1.1.0			27.12.2026		Jens Pasch (pAutomation.io)						Signalaufbereitung ergaenzt (ab PA_Modbus 1.1.0.0)
 
 ####################################################################################################################*)
 VAR_INPUT
@@ -43,6 +46,7 @@ VAR_OUTPUT
 END_VAR
 VAR_INPUT
     eUnits : E_SsSwitch := E_SsSwitch.OFF;   // OFF = SI (Grad C, Default), ON = imperial (Grad F), KEEP = nicht schreiben
+    stSigTemp : PAMB.ST_MbAnaCfg;   // Aufbereitung Temperatur
 END_VAR
 VAR_OUTPUT
     rTemp        : REAL;    // Temperatur ohne Filterung
@@ -51,6 +55,8 @@ VAR_OUTPUT
     xSensorBreak : BOOL;    // Fuehlerbruch
     xSensorShort : BOOL;    // Fuehlerkurzschluss
     aiRaw        : ARRAY[1..3] OF INT;   // Rohwerte 3x0001..3x0003
+    xLimTemp        : BOOL;   // Grenzwert verletzt: Temperatur
+    xOverrideActive : BOOL;   // mindestens ein Signal auf Softwarehand
 END_VAR
 VAR
     fbIr    : PAMB.FB_MbValue;
@@ -59,6 +65,7 @@ VAR
     trUnits : FB_SsTrigger;
     axDi    : ARRAY[1..2] OF BOOL;
     xUnits  : BOOL;
+    fbSigTemp : PAMB.FB_MbAnaSignal;
 END_VAR
 // Anschluesse an die Basis uebergeben und Basis aufrufen (Neusenden bei Wiederkehr, Fehlersammlung)
 CopyIn(xEnable := xEnable, iAddrOffset := iAddrOffset, tResend := tResend);
@@ -92,5 +99,16 @@ xSensorShort := axDi[2];
 Track(fbDi);
 Track(fbUnits);
 SetOnline(fbIr);
+
+// Messwerte aufbereiten (Vorgabe: unveraendert)
+fbSigTemp(
+    rIn         := rTemp,
+    xValid      := xBaseOnline,
+    stCfg       := stSigTemp,
+    rOut        => rTemp,
+    xLimitAlarm => xLimTemp);
+xOverrideActive := fbSigTemp.xManualActive;
+
+// Status auf die Ausgaenge legen
 xOnline := xBaseOnline; xError := xBaseError; eError := eBaseError;
 END_FUNCTION_BLOCK

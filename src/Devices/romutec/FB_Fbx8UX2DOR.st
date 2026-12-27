@@ -16,6 +16,7 @@ romutec FBX-8UX2DO-R (Modul-Typ 25510): 8 universelle I/O (AI/AO/DI) + 2 Relais-
 Dip 3 = ON (Modbus), Dip 4: OFF = 8N1, ON = 8E1. Adressen laut Datenblatt (5500 ff.).
 Kanalbetriebsart steht in stConfig.aeMode (Schreiben mit Flanke xWriteConfig).
 AO-Vorgaben werden nur fuer Kanaele geschrieben, die im Modul als AO konfiguriert sind.
+Alle Kanaele lassen sich in der Steuerung ueber astDi, astDo, astAi und astAo aufbereiten.
 
 ------Revisionsanzeiger------
 
@@ -23,6 +24,7 @@ Version			Datum			Verantwortlicher								Bemerkung
 ******************************************************************************************************************************************************************
 
 1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+1.1.0			27.12.2026		Jens Pasch (pAutomation.io)						Signalaufbereitung ergaenzt (ab PA_Modbus 1.1.0.0)
 
 ####################################################################################################################*)
 VAR_INPUT
@@ -32,6 +34,10 @@ VAR_INPUT
     xReadCounters : BOOL;                     // Zaehler mitlesen
     tCounterInterval : TIME := T#5S;
     stConfig      : ST_Fbx8UX2DORCfg;
+    astDi : ARRAY[1..8] OF PAMB.ST_MbBinCfg;   // Aufbereitung je DI: Negation, Verzoegerung, Softwarehand
+    astDo : ARRAY[1..2] OF PAMB.ST_MbBinCfg;   // Aufbereitung je DO: Negation, Verzoegerung, Softwarehand
+    astAi : ARRAY[1..8] OF PAMB.ST_MbAnaCfg;   // Aufbereitung je AI, wirkt auf arValue
+    astAo : ARRAY[1..8] OF PAMB.ST_MbAnaCfg;   // Aufbereitung je AO, Ergebnis in 0..10000 bzw. 0..20000
 END_VAR
 VAR_OUTPUT
     axDI          : ARRAY[1..8] OF BOOL;      // Zustand der Kanaele als DI
@@ -42,6 +48,9 @@ VAR_OUTPUT
     aeMode        : ARRAY[1..8] OF E_FbxChannelMode;   // im Modul eingestellte Betriebsart
     stConfigActual: ST_Fbx8UX2DORCfg;
     xLampTestOn   : BOOL;                     // (Eingang ueber xLampTest der Basis: statisch, solange TRUE)
+    axLimitAlarmAi  : ARRAY[1..8] OF BOOL;   // Grenzwert verletzt: AI
+    axLimitAlarmAo  : ARRAY[1..8] OF BOOL;   // Grenzwert verletzt: AO
+    xOverrideActive : BOOL;                  // mindestens ein Kanal auf Softwarehand
 END_VAR
 VAR
     fbInputs  : PAMB.FB_MbValue;
@@ -56,6 +65,12 @@ VAR
     i         : INT;
     xAO       : BOOL;
     xErr      : BOOL;
+    afbSigDi : ARRAY[1..8] OF PAMB.FB_MbBinSignal;
+    afbSigDo : ARRAY[1..2] OF PAMB.FB_MbBinSignal;
+    axDoOut  : ARRAY[1..2] OF BOOL;   // aufbereitete Relais
+    afbSigAi : ARRAY[1..8] OF PAMB.FB_MbAnaSignal;
+    afbSigAo : ARRAY[1..8] OF PAMB.FB_MbAnaSignal;
+    arAo     : ARRAY[1..8] OF REAL;   // aufbereitete AO-Vorgaben
 END_VAR
 
 // Geraeteparameter fuer die Basis: Modultyp, Typ- und Firmwareregister der FBX-Reihe,
@@ -122,6 +137,16 @@ fbInputs (
 // DI-Zustaende aus Register 5501 in Bits zerlegen
 WordToBits ( wValue := awInputs[0] , pBits := ADR ( axDI[1] ) , uiCount := 8 ) ;
 
+// Digitaleingaenge aufbereiten (Vorgabe: unveraendert)
+xOverrideActive := FALSE;
+FOR i := 1 TO 8 DO
+    afbSigDi[i](
+        xIn   := axDI[i],
+        stCfg := astDi[i],
+        xOut  => axDI[i]);
+    xOverrideActive := xOverrideActive OR afbSigDi[i].xManualActive;
+END_FOR
+
 // Rohwerte und Zuverlaessigkeit uebernehmen, nach Betriebsart skalieren
 FOR i := 1 TO 8 DO
     aiRaw[i]          := WORD_TO_INT ( awInputs[i] ) ;
@@ -137,6 +162,17 @@ FOR i := 1 TO 8 DO
     END_CASE
 END_FOR
 
+// Messwerte aufbereiten (Vorgabe: unveraendert), kein Grenzwertalarm bei gestoertem Fuehler
+FOR i := 1 TO 8 DO
+    afbSigAi[i](
+        rIn         := arValue[i],
+        xValid      := xOnline AND abyReliability[i] = 0,
+        stCfg       := astAi[i],
+        rOut        => arValue[i],
+        xLimitAlarm => axLimitAlarmAi[i]);
+    xOverrideActive := xOverrideActive OR afbSigAi[i].xManualActive;
+END_FOR
+
 // Zaehler 5511..5526, 32 Bit, unteres Wort zuerst (nur bei xReadCounters)
 fbCnt (
     itfMaster  := itfMaster ,
@@ -149,8 +185,17 @@ fbCnt (
     eMode      := PAMB . E_MbMode . READ_CYCLIC ,
     tInterval  := tCounterInterval ) ;
 
+// Ausgaenge aufbereiten (Vorgabe: unveraendert)
+FOR i := 1 TO 2 DO
+    afbSigDo[i](
+        xIn   := axDO[i],
+        stCfg := astDo[i],
+        xOut  => axDoOut[i]);
+    xOverrideActive := xOverrideActive OR afbSigDo[i].xManualActive;
+END_FOR
+
 // Relais DO1/DO2 in ein Wort packen und 5600 bei Aenderung schreiben
-wDO := BitsToWord ( pBits := ADR ( axDO[1] ) , uiCount := 2 ) ;
+wDO := BitsToWord ( pBits := ADR ( axDoOut[1] ) , uiCount := 2 ) ;
 fbDO (
     itfMaster := itfMaster ,
     xEnable   := xEnable ,
@@ -160,6 +205,17 @@ fbDO (
     eDataType := PAMB . E_MbDataType . WORD_ ,
     eMode     := PAMB . E_MbMode . WRITE_ON_CHANGE ,
     xExecute  := xRewrite ) ;
+
+// AO-Vorgaben aufbereiten (Vorgabe: unveraendert)
+FOR i := 1 TO 8 DO
+    afbSigAo[i](
+        rIn         := UINT_TO_REAL(auiAO[i]),
+        xValid      := TRUE,
+        stCfg       := astAo[i],
+        rOut        => arAo[i],
+        xLimitAlarm => axLimitAlarmAo[i]);
+    xOverrideActive := xOverrideActive OR afbSigAo[i].xManualActive;
+END_FOR
 
 // Analogausgaenge, nur fuer Kanaele, die als AO konfiguriert sind.
 // Zuerst die Fehler der bisherigen Telegramme sammeln
@@ -171,9 +227,9 @@ FOR i := 1 TO 8 DO
 
     // Vorgabe begrenzen: 10000 bei 0..10 V, sonst 20000
     IF aeMode[i] = E_FbxChannelMode . AO_0_10V THEN
-        auiAOLim[i] := MIN ( auiAO[i] , 10000 ) ;
+        auiAOLim[i] := REAL_TO_UINT ( LIMIT ( 0.0 , arAo[i] , 10000.0 ) ) ;
     ELSE
-        auiAOLim[i] := MIN ( auiAO[i] , 20000 ) ;
+        auiAOLim[i] := REAL_TO_UINT ( LIMIT ( 0.0 , arAo[i] , 20000.0 ) ) ;
     END_IF
 
     // AO-Vorgabe 5601..5608 bei Aenderung schreiben

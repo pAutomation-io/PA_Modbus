@@ -18,6 +18,7 @@ R101 Zustand DI (einzeln lesen), R10051..R10058 Zaehler 32 Bit (Rohwert, nur DC-
 Hinweis: Ist ein DO in R2001..R2004 als "folgt DI permanent" (Bits 9-12) konfiguriert,
 nimmt das Modul fuer diesen DO keine Busbefehle mehr an.
 Steht ein Handschalter nicht auf AUTO, folgt der Ausgang dem Schalter (axDOState zeigt das).
+Kanaele lassen sich in der Steuerung ueber astDi und astDo aufbereiten (Negation, Verzoegerung, Softwarehand).
 
 ------Revisionsanzeiger------
 
@@ -25,6 +26,7 @@ Version			Datum			Verantwortlicher								Bemerkung
 ******************************************************************************************************************************************************************
 
 1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+1.1.0			27.12.2026		Jens Pasch (pAutomation.io)						Signalaufbereitung ergaenzt (ab PA_Modbus 1.1.0.0)
 
 ####################################################################################################################*)
 VAR_INPUT
@@ -34,6 +36,8 @@ VAR_INPUT
     tCounterInterval  : TIME := T#1S;
     eCounterByteOrder : PAMB.E_MbByteOrder := PAMB.E_MbByteOrder.BIG_ENDIAN;  // Wortfolge der Zaehler, ggf. anpassen
     stConfig          : ST_Romod4DIORCfg;                       // schreiben mit Flanke xWriteConfig
+    astDi : ARRAY[1..4] OF PAMB.ST_MbBinCfg;   // Aufbereitung je DI: Negation, Verzoegerung, Softwarehand
+    astDo : ARRAY[1..4] OF PAMB.ST_MbBinCfg;   // Aufbereitung je DO: Negation, Verzoegerung, Softwarehand
 END_VAR
 VAR_OUTPUT
     axDI          : ARRAY[1..4] OF BOOL;    // DI 1..4
@@ -43,6 +47,7 @@ VAR_OUTPUT
     xManualActive : BOOL;                   // mindestens ein Schalter nicht auf AUTO
     audiCounter   : ARRAY[1..4] OF UDINT;   // Zaehler DI 1..4 (Rohwert, nur bei xReadCounters)
     stConfigActual: ST_Romod4DIORCfg;       // im Modul gelesene Konfiguration
+    xOverrideActive : BOOL;   // mindestens ein Kanal auf Softwarehand
 END_VAR
 VAR
     fbCmd    : PAMB.FB_MbValue;
@@ -55,6 +60,9 @@ VAR
     wSwitch  : WORD;
     wDI      : WORD;
     i        : INT;
+    afbSigDi : ARRAY[1..4] OF PAMB.FB_MbBinSignal;
+    afbSigDo : ARRAY[1..4] OF PAMB.FB_MbBinSignal;
+    axDoOut  : ARRAY[1..4] OF BOOL;   // aufbereitete Ausgaenge
 END_VAR
 
 // Geraeteparameter fuer die Basis (erwarteter Modultyp)
@@ -105,8 +113,18 @@ FOR i := 1 TO 4 DO
     stConfigActual.auiPrescaler[i] := CfgAct(INT_TO_UINT(36 + i));
 END_FOR
 
+// Ausgaenge aufbereiten (Vorgabe: unveraendert)
+xOverrideActive := FALSE;
+FOR i := 1 TO 4 DO
+    afbSigDo[i](
+        xIn   := axDO[i],
+        stCfg := astDo[i],
+        xOut  => axDoOut[i]);
+    xOverrideActive := xOverrideActive OR afbSigDo[i].xManualActive;
+END_FOR
+
 // Ausgaenge in ein Wort packen und R121 bei Aenderung schreiben
-wCmd := BitsToWord(pBits := ADR(axDO[1]), uiCount := 4);
+wCmd := BitsToWord(pBits := ADR(axDoOut[1]), uiCount := 4);
 fbCmd(
     itfMaster := itfMaster,
     xEnable   := xEnable,
@@ -140,6 +158,15 @@ fbDI(
     eMode     := PAMB.E_MbMode.READ_CYCLIC,
     tInterval := tInterval);
 WordToBits(wValue := wDI, pBits := ADR(axDI[1]), uiCount := 4);
+
+// Digitaleingaenge aufbereiten (Vorgabe: unveraendert)
+FOR i := 1 TO 4 DO
+    afbSigDi[i](
+        xIn   := axDI[i],
+        stCfg := astDi[i],
+        xOut  => axDI[i]);
+    xOverrideActive := xOverrideActive OR afbSigDi[i].xManualActive;
+END_FOR
 
 // Schalterstellungen R153 lesen (zyklisch 1 s), Handbetrieb erkennen
 fbSwitch(

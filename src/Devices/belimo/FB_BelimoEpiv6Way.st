@@ -20,6 +20,7 @@ Sollwert 0..100 %: 0..33 % Sequenz 1, 34..66 % Totzone, 67..100 % Sequenz 2.
 Register 105 Bitbelegung: 2 Fehler Durchflusssensor, 3 Antrieb blockiert, 4 Durchfluss bei
 geschlossenem Ventil, 5 Luftblasen, 6 Durchfluss nicht erreicht, 9 Getriebeausrastung.
 Als Stoerung (xFaultActive) gelten die Bits 2 und 3.
+Sollwert und Messwerte lassen sich ueber stSig... aufbereiten (Kennlinie, Offset, Grenzwert, Filter, Softwarehand).
 
 ------Revisionsanzeiger------
 
@@ -27,11 +28,13 @@ Version			Datum			Verantwortlicher								Bemerkung
 ******************************************************************************************************************************************************************
 
 1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+1.1.0			27.12.2026		Jens Pasch (pAutomation.io)						Signalaufbereitung ergaenzt (ab PA_Modbus 1.1.0.0)
 
 ####################################################################################################################*)
 VAR_INPUT
     eOverride : E_Belimo6WayOverride := E_Belimo6WayOverride.NONE;
     stConfig  : ST_BelimoEpiv6WayCfg;     // schreiben mit Flanke xWriteConfig
+    stSigFlow : PAMB.ST_MbAnaCfg;   // Aufbereitung Durchfluss (gewaehlte Einheit)
 END_VAR
 VAR_OUTPUT
     rRelPosition     : REAL;              // Stellung 0..100 % (Register 5)
@@ -46,12 +49,15 @@ VAR_OUTPUT
     rNomFlow         : REAL;              // V'nom, gewaehlte Einheit (Register 111/112)
     rNomFlowLh       : REAL;              // V'nom in l/h (Register 113/114)
     stConfigActual   : ST_BelimoEpiv6WayCfg;
+    xLimFlow : BOOL;   // Grenzwert verletzt: Durchfluss (gewaehlte Einheit)
 END_VAR
 VAR
     fbOp  : PAMB.FB_MbValue;
     awOp  : ARRAY[1..17] OF WORD;         // Register 1..17
     fbNom : PAMB.FB_MbValue;
     awNom : ARRAY[111..116] OF WORD;      // Register 111..116
+    fbSigFlow : PAMB.FB_MbAnaSignal;
+    rRawFlow  : REAL;   // Durchfluss (gewaehlte Einheit) vor der Aufbereitung
 END_VAR
 
 // Geraeteparameter fuer die Basis (Typpruefung, Befehl, Stoermaske, Zwangssteuerung)
@@ -98,7 +104,7 @@ IF fbOp.udiOkCount > 0 THEN
     rRelPosition     := RegToPct(awOp[5]);
     rAbsPosition     := RegU16(awOp[6], 0.01);
     rRelFlow         := RegToPct(awOp[7]);
-    rAbsFlow         := Reg32U(awOp[8], awOp[9], 0.001);
+    rRawFlow         := Reg32U(awOp[8], awOp[9], 0.001);
     rAbsFlowLh       := Reg32U(awOp[10], awOp[11], 0.001);
     rAbsFlowGpm      := Reg32U(awOp[12], awOp[13], 0.001);
     rSetpointFlow    := Reg32U(awOp[14], awOp[15], 0.001);
@@ -122,6 +128,16 @@ IF fbNom.udiOkCount > 0 THEN
     rNomFlow   := Reg32U(awNom[111], awNom[112], 0.001);
     rNomFlowLh := Reg32U(awNom[113], awNom[114], 0.001);
 END_IF
+
+// Messwerte aufbereiten (Vorgabe: unveraendert)
+fbSigFlow(
+    rIn         := rRawFlow,
+    xValid      := xOnline,
+    stCfg       := stSigFlow,
+    rOut        => rAbsFlow,
+    xLimitAlarm => xLimFlow);
+xOverrideActive := xOverrideActive
+                   OR fbSigFlow.xManualActive;
 
 // Sammelfehler: Kommunikationsfehler dieses Bausteins ergaenzen
 xError := xError OR (xEnable AND (fbOp.xError OR fbNom.xError));

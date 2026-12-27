@@ -14,6 +14,7 @@ Compiler Version:	3.5.22.30
 Beschreibung:
 romod 16DI (Modultyp 5116): 16 Digitaleingaenge, optional 32-Bit-Zaehler.
 R101 Zustand DI (einzeln lesen), R10051..R10082 Zaehler 32 Bit (max. 8 Werte je Telegramm).
+Kanaele lassen sich in der Steuerung ueber astDi aufbereiten (Negation, Verzoegerung, Softwarehand).
 
 ------Revisionsanzeiger------
 
@@ -21,6 +22,7 @@ Version			Datum			Verantwortlicher								Bemerkung
 ******************************************************************************************************************************************************************
 
 1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+1.1.0			27.12.2026		Jens Pasch (pAutomation.io)						Signalaufbereitung ergaenzt (ab PA_Modbus 1.1.0.0)
 
 ####################################################################################################################*)
 VAR_INPUT
@@ -28,12 +30,14 @@ VAR_INPUT
     tCounterInterval  : TIME := T#1S;
     eCounterByteOrder : PAMB.E_MbByteOrder := PAMB.E_MbByteOrder.BIG_ENDIAN;  // Wortfolge der Zaehler, ggf. anpassen
     stConfig          : ST_Romod16DICfg;                        // schreiben mit Flanke xWriteConfig
+    astDi : ARRAY[1..16] OF PAMB.ST_MbBinCfg;   // Aufbereitung je DI: Negation, Verzoegerung, Softwarehand
 END_VAR
 VAR_OUTPUT
     axDI        : ARRAY[1..16] OF BOOL;     // DI 1..16
     wDI         : WORD;                     // Rohwert R101
     audiCounter : ARRAY[1..16] OF UDINT;    // Zaehler DI 1..16 (Rohwert, nur DC-Signale)
     stConfigActual : ST_Romod16DICfg;       // im Modul gelesene Konfiguration
+    xOverrideActive : BOOL;   // mindestens ein Kanal auf Softwarehand
 END_VAR
 VAR
     fbDI    : PAMB.FB_MbValue;
@@ -42,6 +46,7 @@ VAR
     audiCnt1 : ARRAY[1..8] OF UDINT;
     audiCnt2 : ARRAY[1..8] OF UDINT;
     i : INT;
+    afbSigDi : ARRAY[1..16] OF PAMB.FB_MbBinSignal;
 END_VAR
 
 // Geraeteparameter fuer die Basis (erwarteter Modultyp)
@@ -86,6 +91,16 @@ fbDI(
     eMode     := PAMB.E_MbMode.READ_CYCLIC,
     tInterval := tInterval);
 WordToBits(wValue := wDI, pBits := ADR(axDI[1]), uiCount := 16);
+
+// Digitaleingaenge aufbereiten (Vorgabe: unveraendert)
+xOverrideActive := FALSE;
+FOR i := 1 TO 16 DO
+    afbSigDi[i](
+        xIn   := axDI[i],
+        stCfg := astDi[i],
+        xOut  => axDI[i]);
+    xOverrideActive := xOverrideActive OR afbSigDi[i].xManualActive;
+END_FOR
 
 // Zaehler DI 1..8 lesen (R10051 ff., nur bei xReadCounters)
 fbCnt1(

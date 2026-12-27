@@ -38,3 +38,7 @@ Konfiguration (`stConfig`, schreiben nur auf Flanke `xWriteConfig`, automatische
 - Die FBB-Module von romutec sprechen nur BACnet MS/TP und lassen sich nicht anbinden.
 
 Die `ST_*Data`-Strukturen sind für eine anlagenspezifische GVL im Anwendungsprojekt gedacht.
+
+## Signalaufbereitung
+
+Jeder Kanal hat einen Eingang `astDi`, `astDo`, `astAi` oder `astAo`, das 3-Punkt-Modul zusätzlich `astTarget`. FBM-Relais sind ausgenommen. Einstellungen und Hinweise: [Signal/README](../../Signal/README.md). Ohne Einstellung bleiben alle Werte unverändert. Braucht PA_Modbus 1.1.0.0.

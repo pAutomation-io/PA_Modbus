@@ -21,6 +21,8 @@ Nach S+S-Anleitung 39000.
          3x0009 / 3x0010 Volumenstrom Kanal 1 = 3x0009 * 10000 + 3x0010 [m3/h | CFM]
   FC 05  0x0001 Autozero, 0x0002 Einheitensystem
   FC 06/16 4x0023 k-Faktor (1..2000, fluechtig), 4x0024 Funktionstyp (1..3)
+Messwerte lassen sich ueber stSig... aufbereiten (Kennlinie, Offset, Grenzwert, Filter, Softwarehand).
+Die im Geraet gefilterten Werte (...1s, ...10s, ...32s) bleiben unveraendert.
 
 ------Revisionsanzeiger------
 
@@ -28,6 +30,7 @@ Version			Datum			Verantwortlicher								Bemerkung
 ******************************************************************************************************************************************************************
 
 1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+1.1.0			27.12.2026		Jens Pasch (pAutomation.io)						Signalaufbereitung ergaenzt (ab PA_Modbus 1.1.0.0)
 
 ####################################################################################################################*)
 VAR_INPUT
@@ -50,6 +53,9 @@ VAR_INPUT
     xWriteFlowCfg : BOOL;                           // k-Faktor und Funktionstyp schreiben
     uiKFactor     : UINT := 2000;                   // 4x0023, im Geraet fluechtig
     uiFunctionType: UINT := 1;                      // 4x0024: 1 Rosenberg/Comefri/Gebhardt/Nicotra, 2 Ziehl-Abegg/EBM, 3 Flaekt Woods
+    stSigDp1  : PAMB.ST_MbAnaCfg;   // Aufbereitung Differenzdruck 1
+    stSigDp2  : PAMB.ST_MbAnaCfg;   // Aufbereitung Differenzdruck 2
+    stSigTemp : PAMB.ST_MbAnaCfg;   // Aufbereitung Temperatur
 END_VAR
 VAR_OUTPUT
     rDp1         : REAL;    // Kanal 1 ohne Filterung [Pa | inWC]
@@ -64,6 +70,10 @@ VAR_OUTPUT
     xSensorBreak : BOOL;    // Fuehlerbruch Pt1000
     xSensorShort : BOOL;    // Fuehlerkurzschluss Pt1000
     aiRaw        : ARRAY[1..10] OF INT;   // Rohwerte 3x0001..3x0010
+    xLimDp1         : BOOL;   // Grenzwert verletzt: Differenzdruck 1
+    xLimDp2         : BOOL;   // Grenzwert verletzt: Differenzdruck 2
+    xLimTemp        : BOOL;   // Grenzwert verletzt: Temperatur
+    xOverrideActive : BOOL;   // mindestens ein Signal auf Softwarehand
 END_VAR
 VAR
     fbIr     : PAMB.FB_MbValue;
@@ -78,6 +88,9 @@ VAR
     eRange1  : E_SsDpRange;
     eRange2  : E_SsDpRange;
     xUnits   : BOOL;
+    fbSigDp1  : PAMB.FB_MbAnaSignal;
+    fbSigDp2  : PAMB.FB_MbAnaSignal;
+    fbSigTemp : PAMB.FB_MbAnaSignal;
 END_VAR
 // Anschluesse an die Basis uebergeben und Basis aufrufen (Neusenden bei Wiederkehr, Fehlersammlung)
 CopyIn(xEnable := xEnable, iAddrOffset := iAddrOffset, tResend := tResend);
@@ -142,5 +155,30 @@ Track(fbUnits);
 Track(fbAz);
 Track(fbFlow);
 SetOnline(fbIr);
+
+// Messwerte aufbereiten (Vorgabe: unveraendert)
+fbSigDp1(
+    rIn         := rDp1,
+    xValid      := xBaseOnline,
+    stCfg       := stSigDp1,
+    rOut        => rDp1,
+    xLimitAlarm => xLimDp1);
+fbSigDp2(
+    rIn         := rDp2,
+    xValid      := xBaseOnline,
+    stCfg       := stSigDp2,
+    rOut        => rDp2,
+    xLimitAlarm => xLimDp2);
+fbSigTemp(
+    rIn         := rTemp,
+    xValid      := xBaseOnline,
+    stCfg       := stSigTemp,
+    rOut        => rTemp,
+    xLimitAlarm => xLimTemp);
+xOverrideActive := fbSigDp1.xManualActive
+                   OR fbSigDp2.xManualActive
+                   OR fbSigTemp.xManualActive;
+
+// Status auf die Ausgaenge legen
 xOnline := xBaseOnline; xError := xBaseError; eError := eBaseError;
 END_FUNCTION_BLOCK

@@ -21,6 +21,7 @@ Register 105 Bitbelegung: 4 Fehler dP-Sensor, 6 Volumenstrom nicht erreicht, 8 i
 9 Getriebeausrastung, 10 Bus-Watchdog, 11 Antrieb passt nicht zur Anwendung,
 12 Drucksensor falsch angeschlossen, 13 Drucksollwert nicht erreicht, 14 dP ausserhalb Messbereich.
 Als Stoerung (xFaultActive) gelten die Bits 4, 10, 11, 12 und 14.
+Sollwert und Messwerte lassen sich ueber stSig... aufbereiten (Kennlinie, Offset, Grenzwert, Filter, Softwarehand).
 
 ------Revisionsanzeiger------
 
@@ -28,12 +29,15 @@ Version			Datum			Verantwortlicher								Bemerkung
 ******************************************************************************************************************************************************************
 
 1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+1.1.0			27.12.2026		Jens Pasch (pAutomation.io)						Signalaufbereitung ergaenzt (ab PA_Modbus 1.1.0.0)
 
 ####################################################################################################################*)
 VAR_INPUT
     eOverride : E_BelimoVruOverride := E_BelimoVruOverride.NONE;
     eCommand  : E_BelimoCommand := E_BelimoCommand.NONE;    // ADAPTION, TEST, SYNC
     stConfig  : ST_BelimoVruCfg;          // schreiben mit Flanke xWriteConfig
+    stSigFlow     : PAMB.ST_MbAnaCfg;   // Aufbereitung Volumenstrom (gewaehlte Einheit)
+    stSigPressure : PAMB.ST_MbAnaCfg;   // Aufbereitung Differenzdruck (gewaehlte Einheit)
 END_VAR
 VAR_OUTPUT
     rRelPosition    : REAL;               // Stellung 0..100 % (Register 5)
@@ -53,6 +57,8 @@ VAR_OUTPUT
     uiApplication   : UINT;               // Register 125: 0 Volumenstrom, 1 Druck, 2 Raumdruck, 3 Messung
     rNomPressurePa  : REAL;               // Nenn-Differenzdruck in Pa (Register 129)
     stConfigActual  : ST_BelimoVruCfg;
+    xLimFlow     : BOOL;   // Grenzwert verletzt: Volumenstrom (gewaehlte Einheit)
+    xLimPressure : BOOL;   // Grenzwert verletzt: Differenzdruck (gewaehlte Einheit)
 END_VAR
 VAR
     fbOp  : PAMB.FB_MbValue;
@@ -62,6 +68,10 @@ VAR
     fbNom : PAMB.FB_MbValue;
     awNom : ARRAY[111..129] OF WORD;      // Register 111..129
     uiReg : UINT;
+    fbSigFlow     : PAMB.FB_MbAnaSignal;
+    fbSigPressure : PAMB.FB_MbAnaSignal;
+    rRawFlow      : REAL;   // Volumenstrom (gewaehlte Einheit) vor der Aufbereitung
+    rRawPressure  : REAL;   // Differenzdruck (gewaehlte Einheit) vor der Aufbereitung
 END_VAR
 
 // Geraeteparameter fuer die Basis (Typpruefung, Befehl, Stoermaske, Zwangssteuerung)
@@ -119,7 +129,7 @@ IF fbOp.udiOkCount > 0 THEN
     rRelFlow        := RegToPct(awOp[7]);
     uiAbsFlowM3h    := SEL(awOp[8] = 16#FFFF, WORD_TO_UINT(awOp[8]), 0);
     uiSensor1       := WORD_TO_UINT(awOp[9]);
-    rAbsFlow        := Reg32U(awOp[11], awOp[12], 0.001);
+    rRawFlow        := Reg32U(awOp[11], awOp[12], 0.001);
     rAnalogSetpoint := RegToPct(awOp[13]);
 END_IF
 
@@ -139,9 +149,9 @@ IF fbDp.udiOkCount > 0 THEN
     rRelPressure   := RegS16(awDp[51], 0.01);
     rAbsPressurePa := RegS16(awDp[52], 0.1);
     IF awDp[54] = 16#FFFF AND awDp[55] = 16#FFFF THEN
-        rAbsPressure := 0.0;
+        rRawPressure := 0.0;
     ELSE
-        rAbsPressure := Reg32S(awDp[54], awDp[55], 0.001);
+        rRawPressure := Reg32S(awDp[54], awDp[55], 0.001);
     END_IF
 END_IF
 
@@ -165,6 +175,23 @@ IF fbNom.udiOkCount > 0 THEN
     uiApplication  := WORD_TO_UINT(awNom[125]);
     rNomPressurePa := RegU16(awNom[129], 0.1);
 END_IF
+
+// Messwerte aufbereiten (Vorgabe: unveraendert)
+fbSigFlow(
+    rIn         := rRawFlow,
+    xValid      := xOnline,
+    stCfg       := stSigFlow,
+    rOut        => rAbsFlow,
+    xLimitAlarm => xLimFlow);
+fbSigPressure(
+    rIn         := rRawPressure,
+    xValid      := xOnline,
+    stCfg       := stSigPressure,
+    rOut        => rAbsPressure,
+    xLimitAlarm => xLimPressure);
+xOverrideActive := xOverrideActive
+                   OR fbSigFlow.xManualActive
+                   OR fbSigPressure.xManualActive;
 
 // Sammelfehler: Kommunikationsfehler dieses Bausteins ergaenzen
 xError := xError OR (xEnable AND (fbOp.xError OR fbDp.xError OR fbNom.xError));

@@ -25,6 +25,7 @@ Register 105 = Bits 0..15 von Register 158/159 (Error State, dwErrorState mit Bi
 14 Lebensdauerende Sensor, 15 Bus-Watchdog, 16 kein Differenzdruck, 17 dP-Sollwert nicht erreicht,
 18 Mindeststellung aktiv.
 Als Stoerung (xFaultActive) gelten die Bits 0, 2, 7, 8, 9, 10, 14 und 15.
+Sollwert und Messwerte lassen sich ueber stSig... aufbereiten (Kennlinie, Offset, Grenzwert, Filter, Softwarehand).
 
 ------Revisionsanzeiger------
 
@@ -32,6 +33,7 @@ Version			Datum			Verantwortlicher								Bemerkung
 ******************************************************************************************************************************************************************
 
 1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+1.1.0			27.12.2026		Jens Pasch (pAutomation.io)						Signalaufbereitung ergaenzt (ab PA_Modbus 1.1.0.0)
 
 ####################################################################################################################*)
 VAR_INPUT
@@ -40,6 +42,9 @@ VAR_INPUT
     xWriteDeltaT    : BOOL := FALSE;      // TRUE: rSetpointDeltaT bei Aenderung schreiben (Register 40)
     rSetpointDeltaT : REAL;               // Sollwert Spreizung in K (0..55), fuer den dT-Manager
     stConfig        : ST_BelimoEnergyValveCfg;   // schreiben mit Flanke xWriteConfig
+    stSigFlow         : PAMB.ST_MbAnaCfg;   // Aufbereitung Durchfluss (gewaehlte Einheit)
+    stSigTempRemote   : PAMB.ST_MbAnaCfg;   // Aufbereitung Temperatur 1 (externer Fuehler)
+    stSigTempFlowBody : PAMB.ST_MbAnaCfg;   // Aufbereitung Temperatur 2 (Ventilkoerper)
 END_VAR
 VAR_OUTPUT
     rRelPosition    : REAL;               // Stellung 0..100 % (Register 5)
@@ -71,6 +76,9 @@ VAR_OUTPUT
     uiDpSensorStatus: UINT;               // Register 182: 0 OK, 1 kein Differenzdruck
     uiDpCtrlStatus  : UINT;               // Register 183: 0 OK, 2 Mindeststellung aktiv
     stConfigActual  : ST_BelimoEnergyValveCfg;
+    xLimFlow         : BOOL;   // Grenzwert verletzt: Durchfluss (gewaehlte Einheit)
+    xLimTempRemote   : BOOL;   // Grenzwert verletzt: Temperatur 1 (externer Fuehler)
+    xLimTempFlowBody : BOOL;   // Grenzwert verletzt: Temperatur 2 (Ventilkoerper)
 END_VAR
 VAR
     fbOp   : PAMB.FB_MbValue;
@@ -85,6 +93,12 @@ VAR
     awSta  : ARRAY[181..183] OF WORD;     // Register 181..183
     fbDt   : PAMB.FB_MbValue;
     uiDtReg: UINT;
+    fbSigFlow         : PAMB.FB_MbAnaSignal;
+    fbSigTempRemote   : PAMB.FB_MbAnaSignal;
+    fbSigTempFlowBody : PAMB.FB_MbAnaSignal;
+    rRawFlow          : REAL;   // Durchfluss (gewaehlte Einheit) vor der Aufbereitung
+    rRawTempRemote    : REAL;   // Temperatur 1 (externer Fuehler) vor der Aufbereitung
+    rRawTempFlowBody  : REAL;   // Temperatur 2 (Ventilkoerper) vor der Aufbereitung
 END_VAR
 
 // Geraeteparameter fuer die Basis (Typpruefung, Befehl, Stoermaske, Zwangssteuerung)
@@ -151,12 +165,12 @@ IF fbOp.udiOkCount > 0 THEN
     rAbsPosition    := RegU16(awOp[6], 0.01);
     rRelFlow        := RegToPct(awOp[7]);
     rAbsFlowLs      := RegU16(awOp[8], 0.01);
-    rAbsFlow        := Reg32U(awOp[10], awOp[11], 0.001);
+    rRawFlow        := Reg32U(awOp[10], awOp[11], 0.001);
     rAnalogSetpoint := RegToPct(awOp[12]);
     uiSensor1       := WORD_TO_UINT(awOp[13]);
     rSensor1TempC   := RegS16(awOp[14], 0.01);
-    rTempRemote     := RegS16(awOp[20], 0.01);
-    rTempFlowBody   := RegS16(awOp[22], 0.01);
+    rRawTempRemote     := RegS16(awOp[20], 0.01);
+    rRawTempFlowBody   := RegS16(awOp[22], 0.01);
     rDeltaT         := RegU16(awOp[24], 0.01);
     rGlycol         := RegU16(awOp[26], 0.01);
     rRelPower       := RegU16(awOp[27], 0.01);
@@ -250,6 +264,30 @@ IF fbSta.udiOkCount > 0 THEN
     uiDpSensorStatus := WORD_TO_UINT(awSta[182]);
     uiDpCtrlStatus   := WORD_TO_UINT(awSta[183]);
 END_IF
+
+// Messwerte aufbereiten (Vorgabe: unveraendert)
+fbSigFlow(
+    rIn         := rRawFlow,
+    xValid      := xOnline,
+    stCfg       := stSigFlow,
+    rOut        => rAbsFlow,
+    xLimitAlarm => xLimFlow);
+fbSigTempRemote(
+    rIn         := rRawTempRemote,
+    xValid      := xOnline AND awOp[20] <> 16#FFFF,
+    stCfg       := stSigTempRemote,
+    rOut        => rTempRemote,
+    xLimitAlarm => xLimTempRemote);
+fbSigTempFlowBody(
+    rIn         := rRawTempFlowBody,
+    xValid      := xOnline AND awOp[22] <> 16#FFFF,
+    stCfg       := stSigTempFlowBody,
+    rOut        => rTempFlowBody,
+    xLimitAlarm => xLimTempFlowBody);
+xOverrideActive := xOverrideActive
+                   OR fbSigFlow.xManualActive
+                   OR fbSigTempRemote.xManualActive
+                   OR fbSigTempFlowBody.xManualActive;
 
 // Sammelfehler: Kommunikationsfehler dieses Bausteins ergaenzen
 xError := xError OR (xEnable AND (fbOp.xError OR fbMeter.xError OR fbNom.xError OR fbErr.xError

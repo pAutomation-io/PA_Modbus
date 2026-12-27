@@ -16,6 +16,7 @@ Belimo Drosselklappenantriebe PR..A-BAC-.. (z. B. PRCA-BAC-S2-T) im Modbus-RTU-B
 Grundlage: Belimo Modbus Interface Description "PR actuator", V3.08.
 Unterschiede zu den Luft-/Wasserantrieben: kein Min (Sollwert 0..Max), keine Adaption,
 zweiter Sensoreingang (Register 10, Typ Register 115).
+Sollwert und Messwerte lassen sich ueber stSig... aufbereiten (Kennlinie, Offset, Grenzwert, Filter, Softwarehand).
 
 ------Revisionsanzeiger------
 
@@ -23,19 +24,28 @@ Version			Datum			Verantwortlicher								Bemerkung
 ******************************************************************************************************************************************************************
 
 1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+1.1.0			27.12.2026		Jens Pasch (pAutomation.io)						Signalaufbereitung ergaenzt (ab PA_Modbus 1.1.0.0)
 
 ####################################################################################################################*)
 VAR_INPUT
     stConfig : ST_BelimoPRCfg;            // schreiben mit Flanke xWriteConfig
+    stSigSensor1 : PAMB.ST_MbAnaCfg;   // Aufbereitung Sensor 1
+    stSigSensor2 : PAMB.ST_MbAnaCfg;   // Aufbereitung Sensor 2
 END_VAR
 VAR_OUTPUT
     rSensor1       : REAL;                // Sensor 1 skaliert nach Fuehlertyp
     rSensor2       : REAL;                // Sensor 2 skaliert nach Fuehlertyp
     wSensor2Raw    : WORD;                // Rohwert Register 10
     stConfigActual : ST_BelimoPRCfg;
+    xLimSensor1 : BOOL;   // Grenzwert verletzt: Sensor 1
+    xLimSensor2 : BOOL;   // Grenzwert verletzt: Sensor 2
 END_VAR
 VAR
     uiFsReg : UINT;
+    fbSigSensor1 : PAMB.FB_MbAnaSignal;
+    fbSigSensor2 : PAMB.FB_MbAnaSignal;
+    rRawSensor1  : REAL;   // Sensor 1 vor der Aufbereitung
+    rRawSensor2  : REAL;   // Sensor 2 vor der Aufbereitung
 END_VAR
 
 // Geraeteparameter fuer die Basis (Typpruefung, Befehl, Stoermaske, Zwangssteuerung)
@@ -74,8 +84,25 @@ IF fbOp.udiOkCount > 0 THEN
 END_IF
 
 // Sensoren nach eingestelltem Fuehlertyp umrechnen
-rSensor1 := SensorValue(wRaw := wSensor1Raw, eType := stConfigActual.eSensorType1);
-rSensor2 := SensorValue(wRaw := wSensor2Raw, eType := stConfigActual.eSensorType2);
+rRawSensor1 := SensorValue(wRaw := wSensor1Raw, eType := stConfigActual.eSensorType1);
+rRawSensor2 := SensorValue(wRaw := wSensor2Raw, eType := stConfigActual.eSensorType2);
+// Messwerte aufbereiten (Vorgabe: unveraendert)
+fbSigSensor1(
+    rIn         := rRawSensor1,
+    xValid      := xOnline AND wSensor1Raw <> 16#FFFF,
+    stCfg       := stSigSensor1,
+    rOut        => rSensor1,
+    xLimitAlarm => xLimSensor1);
+fbSigSensor2(
+    rIn         := rRawSensor2,
+    xValid      := xOnline AND wSensor2Raw <> 16#FFFF,
+    stCfg       := stSigSensor2,
+    rOut        => rSensor2,
+    xLimitAlarm => xLimSensor2);
+xOverrideActive := xOverrideActive
+                   OR fbSigSensor1.xManualActive
+                   OR fbSigSensor2.xManualActive;
+
 
 METHOD GetData : ST_BelimoActuatorData
 // Prozessdaten fuer eine GVL (Sensor 2 separat ueber rSensor2)

@@ -20,6 +20,8 @@ PREMASGARD 7147-Modbus / 7148-Modbus (LCD) (Differenzdruck und Volumenstrom, S+S
   FC 06/16 4x0023 k-Faktor (1..2000), 4x0024 Funktionstyp (1..3), 4x0025 Autozero-Zeit (15..1440 min),
            4x0026 Hoehe ueber NN (-500..5000 m). k-Faktor, Autozero-Zeit und Hoehe sind im Geraet fluechtig,
            der Baustein schreibt sie bei jeder Wiederkehr des Geraets neu (xWriteFlowCfg = TRUE).
+Messwerte lassen sich ueber stSig... aufbereiten (Kennlinie, Offset, Grenzwert, Filter, Softwarehand).
+Die im Geraet gefilterten Werte (...1s, ...10s, ...32s) bleiben unveraendert.
 
 ------Revisionsanzeiger------
 
@@ -27,6 +29,7 @@ Version			Datum			Verantwortlicher								Bemerkung
 ******************************************************************************************************************************************************************
 
 1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+1.1.0			27.12.2026		Jens Pasch (pAutomation.io)						Signalaufbereitung ergaenzt (ab PA_Modbus 1.1.0.0)
 
 ####################################################################################################################*)
 VAR_INPUT
@@ -51,6 +54,7 @@ VAR_INPUT
     uiFunctionType: UINT := 1;                           // 1 Rosenberg/Comefri/Gebhardt/Nicotra, 2 Ziehl-Abegg/EBM, 3 Flaekt Woods (4x0024)
     uiAutozeroTime: UINT := 15;                          // Autozero-Zeit 15..1440 min (4x0025)
     iAltitude     : INT := 0;                            // Hoehe ueber Meeresspiegel -500..5000 m (4x0026)
+    stSigDp : PAMB.ST_MbAnaCfg;   // Aufbereitung Differenzdruck
 END_VAR
 VAR_OUTPUT
     rDp        : REAL;    // Differenzdruck ohne Filterung [Pa | inWC]
@@ -58,6 +62,8 @@ VAR_OUTPUT
     rDp10s     : REAL;    // Differenzdruck, Filter 10 s
     udiVolume  : UDINT;   // Volumenstrom [m3/h | CFM]
     aiRaw      : ARRAY[1..3] OF INT;
+    xLimDp          : BOOL;   // Grenzwert verletzt: Differenzdruck
+    xOverrideActive : BOOL;   // mindestens ein Signal auf Softwarehand
 END_VAR
 VAR
     fbIr     : PAMB.FB_MbValue;
@@ -70,6 +76,7 @@ VAR
     auiVol   : ARRAY[1..2] OF UINT;
     aiFlow   : ARRAY[1..4] OF INT;
     xUnits   : BOOL;
+    fbSigDp : PAMB.FB_MbAnaSignal;
 END_VAR
 // Anschluesse an die Basis uebergeben und Basis aufrufen (Neusenden bei Wiederkehr, Fehlersammlung)
 CopyIn(xEnable := xEnable, iAddrOffset := iAddrOffset, tResend := tResend);
@@ -117,5 +124,16 @@ Track(fbUnits);
 Track(fbAz);
 Track(fbFlow);
 SetOnline(fbIr);
+
+// Messwerte aufbereiten (Vorgabe: unveraendert)
+fbSigDp(
+    rIn         := rDp,
+    xValid      := xBaseOnline,
+    stCfg       := stSigDp,
+    rOut        => rDp,
+    xLimitAlarm => xLimDp);
+xOverrideActive := fbSigDp.xManualActive;
+
+// Status auf die Ausgaenge legen
 xOnline := xBaseOnline; xError := xBaseError; eError := eBaseError;
 END_FUNCTION_BLOCK
