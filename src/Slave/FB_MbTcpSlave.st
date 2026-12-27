@@ -1,4 +1,4 @@
-FUNCTION_BLOCK FB_MbTcpSlave
+FUNCTION_BLOCK FB_MbTcpSlave IMPLEMENTS I_MbTraceSource
 (*####################################################################################################################
 Erstellt durch:
 
@@ -23,6 +23,7 @@ Version			Datum			Verantwortlicher								Bemerkung
 ******************************************************************************************************************************************************************
 
 1.0.0			19.12.2026		Jens Pasch (pAutomation.io)						Erstellung (Stand PA_Modbus 1.0.1.0)
+1.1.0			27.12.2026		Jens Pasch (pAutomation.io)						Mitschnitt fuer das Webinterface (I_MbTraceSource)
 
 ####################################################################################################################*)
 VAR_INPUT
@@ -54,6 +55,8 @@ VAR
     tonRetry   : TON;
     xWaitRetry : BOOL;
     i          : UINT;
+    fbTrace    : FB_MbTraceBuffer;
+    eTrace     : E_MbError;
 END_VAR
 
 // Gesperrt: alle Sockets schliessen, Fehler und Wartezeit zuruecksetzen
@@ -137,6 +140,7 @@ FOR k := 0 TO GVL_MbConst.MB_SLAVE_CLIENTS - 1 DO
     IF NOT xStored AND aClients[k].hSocket = RTS_INVALID_HANDLE THEN
         aClients[k].hSocket := hNew;
         aClients[k].uiRxLen := 0;
+        SetPeer(k, ADR(stPeer.sin_addr));
         aClients[k].tLastRx := TIME();
         xStored := TRUE;
     END_IF
@@ -152,6 +156,7 @@ IF NOT xStored THEN
     CloseClient(kOldest);
     aClients[kOldest].hSocket := hNew;
     aClients[kOldest].uiRxLen := 0;
+    SetPeer(kOldest, ADR(stPeer.sin_addr));
     aClients[kOldest].tLastRx := TIME();
     udiEvicted := udiEvicted + 1;
 END_IF
@@ -308,6 +313,7 @@ WHILE NOT xDone DO
         // MBAP-Kopf pruefen: Protokoll-ID 0, plausible Laenge
         uiLen := BYTE_TO_UINT(aClients[k].abyRx[4]) * 256 + BYTE_TO_UINT(aClients[k].abyRx[5]);
         IF aClients[k].abyRx[2] <> 0 OR aClients[k].abyRx[3] <> 0 OR uiLen < 2 OR uiLen > GVL_MbConst.MB_ADU_SIZE - 6 THEN
+            fbTrace.AddEntry(E_MbError.FOREIGN, 0, 0, 0, ADR(aClients[k].abyRx), aClients[k].uiRxLen, ADR(aClients[k].abyPeer));
             CloseClient(k);   // kein Modbus TCP
             RETURN;
         END_IF
@@ -317,6 +323,7 @@ WHILE NOT xDone DO
         ELSE
             // Telegramm vollstaendig: bei passender Unit-ID aus dem Abbild beantworten
             udiRequests := udiRequests + 1;
+            fbTrace.Start();
             IF xAnyUnitId OR aClients[k].abyRx[6] = byUnitId THEN
                 IF itfImage <> 0 THEN
                     uiResp := itfImage.ProcessPdu(ADR(aClients[k].abyRx[7]), uiLen - 1, ADR(abyTx[7]));
@@ -326,6 +333,10 @@ WHILE NOT xDone DO
                     uiResp := 2;
                 END_IF
                 // Antwort mit MBAP-Kopf senden
+                eTrace := E_MbError.NONE;
+                IF uiResp > 0 AND (abyTx[7] AND 16#80) <> 0 THEN
+                    eTrace := E_MbError.EXCEPTION;
+                END_IF
                 IF uiResp > 0 THEN
                     abyTx[0] := aClients[k].abyRx[0];          // Transaktions-ID zurueck
                     abyTx[1] := aClients[k].abyRx[1];
@@ -338,9 +349,11 @@ WHILE NOT xDone DO
                         CloseClient(k);
                         RETURN;
                     END_IF
+                    fbTrace.AddEntry(eTrace, 0, ADR(aClients[k].abyRx), uiFrame, ADR(abyTx), 7 + uiResp, ADR(aClients[k].abyPeer));
                 END_IF
             ELSE
                 udiIgnored := udiIgnored + 1;
+                fbTrace.AddEntry(E_MbError.FOREIGN, 0, ADR(aClients[k].abyRx), uiFrame, 0, 0, ADR(aClients[k].abyPeer));
             END_IF
             // bearbeitetes Telegramm aus dem Puffer entfernen
             FOR j := uiFrame TO aClients[k].uiRxLen - 1 DO
@@ -351,4 +364,71 @@ WHILE NOT xDone DO
     END_IF
 END_WHILE
 END_METHOD
+
+METHOD PRIVATE SetPeer
+// IP-Adresse des Masters zur Verbindung k merken (Byte in Leserichtung)
+VAR_INPUT
+    k     : UINT;
+    pAddr : POINTER TO BYTE;
+END_VAR
+VAR
+    j : UINT;
+END_VAR
+
+FOR j := 0 TO 3 DO
+    aClients[k].abyPeer[j] := pAddr[j];
+END_FOR
+END_METHOD
+
+METHOD ScanStart : BOOL
+// I_MbTraceSource: Busscan gibt es nur am RTU-Kopf
+VAR_INPUT
+    byFrom : BYTE;
+    byTo   : BYTE;
+END_VAR
+
+ScanStart := FALSE;
+END_METHOD
+
+METHOD ScanStatus : BOOL
+// I_MbTraceSource: Busscan gibt es nur am RTU-Kopf
+VAR_INPUT
+    pStatus : POINTER TO ST_MbScan;
+END_VAR
+
+ScanStatus := FALSE;
+END_METHOD
+
+METHOD ScanStop
+// I_MbTraceSource: Busscan gibt es nur am RTU-Kopf
+;
+END_METHOD
+
+METHOD TraceEnable
+// I_MbTraceSource: Mitschnitt ein- oder ausschalten
+VAR_INPUT
+    xOn : BOOL;
+END_VAR
+
+fbTrace.Enable(xOn);
+END_METHOD
+
+METHOD TraceRead : BOOL
+// I_MbTraceSource: aeltesten Eintrag abholen; FALSE, wenn keiner da ist
+VAR_INPUT
+    pEntry : POINTER TO ST_MbTrace;
+END_VAR
+
+TraceRead := fbTrace.Read(pEntry);
+END_METHOD
+
+PROPERTY_GET TraceLost : UDINT
+// I_MbTraceSource: wegen vollem Puffer verworfene Eintraege
+TraceLost := fbTrace.udiLost;
+END_PROPERTY
+
+PROPERTY_GET TraceName : STRING(40)
+// I_MbTraceSource: Name im Mitschnitt
+TraceName := CONCAT('SLAVE:', TO_STRING(uiPort));
+END_PROPERTY
 END_FUNCTION_BLOCK

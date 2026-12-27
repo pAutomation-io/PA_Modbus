@@ -1,4 +1,4 @@
-FUNCTION_BLOCK FB_MbRtuMaster IMPLEMENTS I_MbMaster
+FUNCTION_BLOCK FB_MbRtuMaster IMPLEMENTS I_MbMaster, I_MbTraceSource
 (*####################################################################################################################
 Erstellt durch:
 
@@ -25,6 +25,7 @@ Version			Datum			Verantwortlicher								Bemerkung
 ******************************************************************************************************************************************************************
 
 1.0.0			19.12.2026		Jens Pasch (pAutomation.io)						Erstellung (Stand PA_Modbus 1.0.1.0)
+1.1.0			27.12.2026		Jens Pasch (pAutomation.io)						Mitschnitt und Busscan fuer das Webinterface (I_MbTraceSource)
 
 ####################################################################################################################*)
 VAR_INPUT
@@ -40,6 +41,7 @@ VAR_INPUT
     tReopenDelay     : TIME := T#5S;
     uiFailLimit      : UINT := 3;         // Timeouts in Folge, ab denen ein Slave als ausgefallen gilt (0 = aus)
     tProbeInterval   : TIME := T#10S;     // ausgefallene Slaves nur in diesem Abstand abfragen
+    tScanTimeout     : TIME := T#200MS;   // Busscan: Wartezeit je Adresse
 END_VAR
 VAR_OUTPUT
     xConnected      : BOOL;               // Schnittstelle geoeffnet
@@ -56,6 +58,13 @@ VAR_OUTPUT
 END_VAR
 VAR
     fbDevices   : FB_MbDeviceStatus;
+    fbTrace     : FB_MbTraceBuffer;
+    fbScan      : FB_MbBusScan;
+    xScanJob    : BOOL;                   // aktueller Auftrag gehoert zum Busscan
+    tWait       : TIME;                   // Antwortzeit des aktuellen Auftrags
+    abyIdle     : ARRAY[0..GVL_MbConst.MB_ADU_SIZE - 1] OF BYTE;   // Mitschnitt: Empfang ohne eigene Anfrage
+    uiIdleLen   : UINT;
+    tIdleByte   : TIME;
     eState      : E_MbRtuState := E_MbRtuState.DISABLED;
     hCom        : RTS_IEC_HANDLE := RTS_INVALID_HANDLE;
     stSettings  : SysComSettings;
@@ -125,15 +134,28 @@ E_MbRtuState.OPEN:
 
 E_MbRtuState.READY:
     // Bereit: naechsten Auftrag aus der Warteschlange holen und senden
+    ListenIdle();
     IF NOT xEnable THEN
         ClosePort();
         eState := E_MbRtuState.DISABLED;
+    ELSIF fbScan.Next(uiQHead <> uiQTail) THEN
+        // Busscan: eine Adresse abfragen, ohne Wiederholung und ohne Einfluss auf Geraetestatus und Fehlerzaehler
+        pCurJob := ADR(fbScan.stJob);
+        xScanJob := TRUE;
+        xBroadcast := FALSE;
+        tWait := tScanTimeout;
+        uiTry := 255;
+        IF SendJob() THEN
+            eState := E_MbRtuState.WAIT_RESPONSE;
+        END_IF
     ELSIF uiQHead <> uiQTail THEN
         pCurJob := aQueue[uiQTail];
         uiQTail := (uiQTail + 1) MOD GVL_MbConst.MB_QUEUE_SIZE;
         IF pCurJob <> 0 THEN
             pCurJob^.eState := E_MbJobState.BUSY;
             uiTry := 0;
+            tWait := tResponseTimeout;
+            fbScan.SetKnown(pCurJob^.byUnitId);
             xBroadcast := (pCurJob^.byUnitId = 0);
             IF xBroadcast AND pCurJob^.byFunction <= 4 THEN
                 FinishJob(E_MbError.INVALID_PARAMETER);   // Lesen per Broadcast nicht erlaubt
@@ -142,6 +164,7 @@ E_MbRtuState.READY:
             ELSIF SendJob() THEN
                 // Broadcast hat keine Antwort: sofort fertig, danach tBroadcastDelay Pause
                 IF xBroadcast THEN
+                    fbTrace.AddEntry(E_MbError.NONE, uiTry, ADR(abyTx), uiTxLen, ADR(abyRx), 0, 0);
                     FinishJob(E_MbError.NONE);
                     StartGap(tBroadcastDelay);
                 ELSE
@@ -153,21 +176,29 @@ E_MbRtuState.READY:
 
 E_MbRtuState.WAIT_RESPONSE:
     // Antwort sammeln, bei erwarteter Laenge CRC und Adresse pruefen
-    tonTimer(IN := TRUE, PT := tResponseTimeout);
+    tonTimer(IN := TRUE, PT := tWait);
     ReadAvailable();
     uiExpLen := FC_MbExpectedRtuLen(ADR(abyRx), uiRxLen, pCurJob^.byFunction);
     IF uiExpLen > GVL_MbConst.MB_ADU_SIZE THEN
+        fbTrace.AddEntry(E_MbError.FOREIGN, 0, 0, 0, ADR(abyRx), uiRxLen, 0);
         uiRxLen := 0;                                   // unbrauchbar, verwerfen
     ELSIF uiExpLen > 0 AND uiRxLen >= uiExpLen THEN
         wCrc := FC_MbCrc16(ADR(abyRx), uiExpLen - 2);
         IF abyRx[uiExpLen - 2] <> WORD_TO_BYTE(wCrc) OR abyRx[uiExpLen - 1] <> WORD_TO_BYTE(SHR(wCrc, 8)) THEN
-            udiCrcErrors := udiCrcErrors + 1;
+            IF xScanJob THEN
+                fbScan.Garbled();
+            ELSE
+                udiCrcErrors := udiCrcErrors + 1;
+            END_IF
+            fbTrace.AddEntry(E_MbError.CRC_ERROR, uiTry, ADR(abyTx), uiTxLen, ADR(abyRx), uiExpLen, 0);
             uiRxLen := 0;                               // verwerfen, Timeout loest Wiederholung aus
         ELSIF abyRx[0] <> pCurJob^.byUnitId THEN
+            fbTrace.AddEntry(E_MbError.FOREIGN, 0, 0, 0, ADR(abyRx), uiExpLen, 0);
             uiRxLen := 0;                               // fremde Antwort
         ELSE
             udiRxCount := udiRxCount + 1;
             eErr := FC_MbParsePdu(pCurJob, ADR(abyRx[1]), uiExpLen - 3);
+            fbTrace.AddEntry(eErr, uiTry, ADR(abyTx), uiTxLen, ADR(abyRx), uiExpLen, 0);
             FinishJob(eErr);
             StartGap(tGapRun);
         END_IF
@@ -175,8 +206,11 @@ E_MbRtuState.WAIT_RESPONSE:
 
     // Timeout: wiederholen bis uiRetries, danach Auftrag mit TIMEOUT beenden
     IF eState = E_MbRtuState.WAIT_RESPONSE AND tonTimer.Q THEN
-        udiTimeoutCount := udiTimeoutCount + 1;
-        IF uiTry < uiRetries THEN
+        IF NOT xScanJob THEN
+            udiTimeoutCount := udiTimeoutCount + 1;
+        END_IF
+        fbTrace.AddEntry(E_MbError.TIMEOUT, uiTry, ADR(abyTx), uiTxLen, ADR(abyRx), uiRxLen, 0);
+        IF NOT xScanJob AND uiTry < uiRetries THEN
             uiTry := uiTry + 1;
             SendJob();
         ELSE
@@ -187,6 +221,7 @@ E_MbRtuState.WAIT_RESPONSE:
 
 E_MbRtuState.GAP:
     // Telegrammpause abwarten
+    ListenIdle();
     tonGap(IN := TRUE);
     IF tonGap.Q THEN
         tonGap(IN := FALSE);
@@ -230,8 +265,9 @@ stDiag.udiCrcErrors := udiCrcErrors;
 stDiag.uiFailedDevices := fbDevices.FailedCount();
 
 METHOD PRIVATE ClosePort
-// Schnittstelle schliessen und Empfangspuffer verwerfen
+// Schnittstelle schliessen, Empfangspuffer verwerfen und einen Busscan abbrechen
 
+fbScan.Stop();
 IF hCom <> RTS_INVALID_HANDLE THEN
     SysComClose(hCom);
     hCom := RTS_INVALID_HANDLE;
@@ -277,14 +313,25 @@ VAR_INPUT
     eError : E_MbError;
 END_VAR
 
+// Auftrag des Busscans: nur dort melden
+IF xScanJob THEN
+    fbScan.Report(eError = E_MbError.NONE OR eError = E_MbError.EXCEPTION OR eError = E_MbError.INVALID_RESPONSE);
+    xScanJob := FALSE;
+    pCurJob := 0;
+    tonTimer(IN := FALSE);
+    RETURN;
+END_IF
+
 IF pCurJob <> 0 THEN
     pCurJob^.eError := eError;
     // Geraetestatus: Antwort = lebt, Timeout = keine Antwort
     CASE eError OF
     E_MbError.NONE, E_MbError.EXCEPTION, E_MbError.INVALID_RESPONSE:
         fbDevices.Report(pCurJob^.byUnitId, TRUE);
+        fbScan.SetAnswer(pCurJob^.byUnitId, NOT xBroadcast);
     E_MbError.TIMEOUT:
         fbDevices.Report(pCurJob^.byUnitId, FALSE);
+        fbScan.SetAnswer(pCurJob^.byUnitId, FALSE);
     END_CASE
     // Auftragsstatus setzen, Fehler zaehlen (DEVICE_FAILED nicht, das ist nur eine Rueckstellung)
     IF eError = E_MbError.NONE THEN
@@ -301,6 +348,40 @@ END_IF
 // Auftrag freigeben, Zeitueberwachung stoppen
 pCurJob := 0;
 tonTimer(IN := FALSE);
+END_METHOD
+
+METHOD PRIVATE FlushIdle
+// Mitschnitt: gesammelte Byte ohne eigene Anfrage als fremdes Telegramm eintragen
+
+IF uiIdleLen > 0 THEN
+    fbTrace.AddEntry(E_MbError.FOREIGN, 0, 0, 0, ADR(abyIdle), uiIdleLen, 0);
+    uiIdleLen := 0;
+END_IF
+END_METHOD
+
+METHOD PRIVATE ListenIdle
+// Nur bei laufendem Mitschnitt: mitlesen, was ohne eigene Anfrage auf dem Bus gesendet wird.
+// Ohne Mitschnitt verwirft SendJob diese Byte wie bisher.
+VAR
+    udiRead : UDINT;
+END_VAR
+
+IF NOT fbTrace.xActive OR hCom = RTS_INVALID_HANDLE THEN
+    uiIdleLen := 0;
+    RETURN;
+END_IF
+
+// Vorhandene Byte ohne Warten lesen
+udiRead := SysComRead(hCom, ADR(abyIdle[uiIdleLen]), GVL_MbConst.MB_ADU_SIZE - uiIdleLen, 0, ADR(udiResult));
+IF udiRead > 0 THEN
+    uiIdleLen := uiIdleLen + UDINT_TO_UINT(udiRead);
+    tIdleByte := TIME();
+END_IF
+
+// Ende bei vollem Puffer oder 20 ms Ruhe
+IF uiIdleLen >= GVL_MbConst.MB_ADU_SIZE OR (uiIdleLen > 0 AND TIME() - tIdleByte > T#20MS) THEN
+    FlushIdle();
+END_IF
 END_METHOD
 
 METHOD PRIVATE PortError
@@ -362,10 +443,13 @@ abyTx[2 + uiPduLen] := WORD_TO_BYTE(SHR(wCrc, 8));
 uiTxLen := 3 + uiPduLen;
 
 // Empfang leeren und senden, bei Fehler Schnittstelle neu oeffnen
+ListenIdle();
+FlushIdle();
 SysComPurge(hCom);                                       // alte Bytes verwerfen
 uiRxLen := 0;
 udiSent := SysComWrite(hCom, ADR(abyTx), uiTxLen, 0, ADR(udiResult));
 IF udiSent <> uiTxLen THEN
+    fbTrace.AddEntry(E_MbError.SEND_FAILED, uiTry, ADR(abyTx), uiTxLen, ADR(abyRx), 0, 0);
     FinishJob(E_MbError.SEND_FAILED);
     PortError(E_MbError.SEND_FAILED, udiResult);
     RETURN;
@@ -373,8 +457,9 @@ END_IF
 
 // Gesendet: Antwortzeit ueberwachen
 udiTxCount := udiTxCount + 1;
+fbTrace.Start();
 tonTimer(IN := FALSE);
-tonTimer(IN := TRUE, PT := tResponseTimeout);
+tonTimer(IN := TRUE, PT := tWait);
 SendJob := TRUE;
 END_METHOD
 
@@ -425,8 +510,64 @@ uiQHead := uiNext;
 Submit := TRUE;
 END_METHOD
 
+METHOD ScanStart : BOOL
+// I_MbTraceSource: Busscan beginnen; FALSE, wenn die Schnittstelle zu ist oder schon ein Scan laeuft
+VAR_INPUT
+    byFrom : BYTE;
+    byTo   : BYTE;
+END_VAR
+
+ScanStart := xConnected AND_THEN fbScan.Start(byFrom, byTo);
+END_METHOD
+
+METHOD ScanStatus : BOOL
+// I_MbTraceSource: Stand des Busscans kopieren
+VAR_INPUT
+    pStatus : POINTER TO ST_MbScan;
+END_VAR
+
+ScanStatus := pStatus <> 0;
+IF ScanStatus THEN
+    pStatus^ := fbScan.stStatus;
+END_IF
+END_METHOD
+
+METHOD ScanStop
+// I_MbTraceSource: Busscan nach der laufenden Abfrage beenden
+
+fbScan.Stop();
+END_METHOD
+
+METHOD TraceEnable
+// I_MbTraceSource: Mitschnitt ein- oder ausschalten
+VAR_INPUT
+    xOn : BOOL;
+END_VAR
+
+fbTrace.Enable(xOn);
+END_METHOD
+
+METHOD TraceRead : BOOL
+// I_MbTraceSource: aeltesten Eintrag abholen; FALSE, wenn keiner da ist
+VAR_INPUT
+    pEntry : POINTER TO ST_MbTrace;
+END_VAR
+
+TraceRead := fbTrace.Read(pEntry);
+END_METHOD
+
 PROPERTY_GET IsConnected : BOOL
 // I_MbMaster: TRUE, solange die Schnittstelle geoeffnet ist
 IsConnected := xConnected;
+END_PROPERTY
+
+PROPERTY_GET TraceLost : UDINT
+// I_MbTraceSource: wegen vollem Puffer verworfene Eintraege
+TraceLost := fbTrace.udiLost;
+END_PROPERTY
+
+PROPERTY_GET TraceName : STRING(40)
+// I_MbTraceSource: Name des Kopfs im Mitschnitt
+TraceName := CONCAT('RTU:', TO_STRING(TO_UINT(ePort)));
 END_PROPERTY
 END_FUNCTION_BLOCK

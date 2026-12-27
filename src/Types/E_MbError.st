@@ -18,6 +18,8 @@ TYPE E_MbError :
     AREA_MISMATCH     := 13,  // BOOL nur mit Coils/Discrete Inputs und umgekehrt
     READ_ONLY_AREA    := 14,  // Schreiben auf Discrete Inputs/Input Register
     UNSUPPORTED_TYPE  := 15,  // z. B. STRING oder Struktur
-    DEVICE_FAILED     := 16   // Geraet gilt als ausgefallen, wird nur im Pruefintervall abgefragt
+    DEVICE_FAILED     := 16,  // Geraet gilt als ausgefallen, wird nur im Pruefintervall abgefragt
+    CRC_ERROR         := 17,  // Pruefsumme falsch (nur RTU, nur im Mitschnitt)
+    FOREIGN           := 18   // Telegramm ohne eigene Anfrage, z. B. zweiter Master (nur im Mitschnitt)
 );
 END_TYPE

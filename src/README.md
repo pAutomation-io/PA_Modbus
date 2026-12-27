@@ -11,10 +11,11 @@ Maßgeblich ist die Bibliothek in `library/`. Methoden und Properties stehen jew
 | `Tcp/` | Modbus-TCP-Master `FB_MbTcpMaster` |
 | `Rtu/` | Modbus-RTU-Master `FB_MbRtuMaster` |
 | `Slave/` | Registerabbild, TCP-/RTU-Slave, `FB_MbSlaveValue` |
+| `Trace/` | Mitschnitt und Busscan für das Webinterface, siehe [README](Trace/README.md) |
 
-Stand: PA_Modbus 1.1.0.0, PA_Modbus_Romutec 1.3.0.0 und PA_Modbus_Devices 1.1.0.0 (27.12.2026). PA_Modbus_Devices (Namespace PAMBD) enthält S+S, Grundfos und Belimo zusammen.
+Stand: PA_Modbus 1.2.0.0, PA_Modbus_Romutec 1.3.1.0 und PA_Modbus_Devices 1.1.1.0 (27.12.2026). PA_Modbus_Devices (Namespace PAMBD) enthält S+S, Grundfos und Belimo zusammen.
 
-`Signal/` kommt mit PA_Modbus 1.1.0.0. Die Gerätebausteine in `Devices/` brauchen seit 27.12.2026 diese Version. Gebaut werden die Bibliotheken mit `tools/bibliotheken_bauen.py`.
+`Signal/` kommt mit PA_Modbus 1.1.0.0. `Trace/` kommt mit PA_Modbus 1.2.0.0. Die Gerätebausteine in `Devices/` brauchen mindestens 1.1.0.0, die Bibliotheken hier sind gegen 1.2.0.0 gebaut. Gebaut werden die Bibliotheken mit `tools/bibliotheken_bauen.py`.
 
 Seit 19.12.2026 haben alle Bausteine (FB, FC, Interfaces) den Kopfkasten nach FB_BelimoEnergyValve und kommentierte Anweisungsblöcke. Die Logik ist unverändert.
 
