@@ -12,9 +12,11 @@ Herausgeber: **pAutomation.io**
 - Universeller Wert-Baustein `FB_MbValue` mit ANY-Eingang: Einzelwerte und Arrays, die Registeranzahl wird automatisch berechnet
 - 15 Datentypen (BOOL bis LREAL), vier Byte-Reihenfolgen
 - Betriebsarten: zyklisch lesen, lesen/schreiben auf Trigger, schreiben bei Änderung
+- Signalaufbereitung je Kanal in allen Geräteinstanzen: Kennlinie, Offset, Grenzwert, Filter, Negation, Verzögerung, Softwarehand (`src/Signal`)
 - Gerätestatus: ausgefallene Teilnehmer werden nur noch im Prüfintervall abgefragt
 - Diagnose je Kopf und je Wert, sauberes Freigeben von Socket/COM bei Download und Online-Change
 - Geräteinstanzen für romutec romod-Module (16DI, 8DO, 8DO-R, 4DIO-R, 4DO-R, 8AO, 8AI, 4DI2DO-R-3P) und FBX-8UX2DO-R in der eigenen Bibliothek PA_Modbus_Romutec (Namespace `PAMBR`)
+- Geräteinstanzen für Belimo (Stellantriebe ..24A-MOD, PR..-Antriebe, VAV-Compact, 2-Weg-EPIV FW 3 und FW 4, 6-Weg-EPIV, Energy Valve, CQ24A-BAC, VAV-Universal VRU, Raumbediengerät P-22RT) als Quellcode für die Bibliothek PA_Modbus_Belimo, siehe `src/Devices/belimo`
 
 ## Systemvoraussetzungen
 
