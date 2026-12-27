@@ -84,7 +84,7 @@ VAR
     uiK       : UINT;
 END_VAR
 VAR CONSTANT
-    CFG_MAX : UINT := 40;
+    CFG_MAX : UINT := 60;
 END_VAR
 
 // Modultyp lesen (zyklisch alle 10 s)
