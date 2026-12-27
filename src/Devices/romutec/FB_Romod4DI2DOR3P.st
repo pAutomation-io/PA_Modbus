@@ -1,9 +1,31 @@
-// romod 4DI2DO-R-3P (5514): 4 Digitaleingaenge, 2 Jalousie-/3-Punkt-Kanaele.
-// Alle Register dieses Moduls sind einzeln zu lesen/schreiben (je Register ein Telegramm).
-// R101 DI, R111 DO-Zustand, R153 Schalter, R1800/1801 Zielposition %, R1840/1841 Istposition %,
-// R1820/1821 Status bzw. Initialfahrt, R1830/1831 Betrieb (0 Pause, 1 Oeffnen, 2 Schliessen).
-// Zielpositionen werden NUR auf Flanke xMove gesendet, damit nach dem Start nichts ungewollt faehrt.
 FUNCTION_BLOCK FB_Romod4DI2DOR3P EXTENDS FB_RomodBase
+(*####################################################################################################################
+Erstellt durch:
+
+pAutomation.io
+Jens Pasch
+
+Bibliothek:		PA_Modbus_Romutec (Namespace PAMBR), benoetigt PA_Modbus (PAMB)
+Baustein:		FB_Romod4DI2DOR3P
+Lizenz:			Apache 2.0
+
+Compiler Version:	3.5.22.30
+
+Beschreibung:
+romod 4DI2DO-R-3P (5514): 4 Digitaleingaenge, 2 Jalousie-/3-Punkt-Kanaele.
+Alle Register dieses Moduls sind einzeln zu lesen/schreiben (je Register ein Telegramm).
+R101 DI, R111 DO-Zustand, R153 Schalter, R1800/1801 Zielposition %, R1840/1841 Istposition %,
+R1820/1821 Status bzw. Initialfahrt, R1830/1831 Betrieb (0 Pause, 1 Oeffnen, 2 Schliessen).
+Zielpositionen werden NUR auf Flanke xMove gesendet, damit nach dem Start nichts ungewollt faehrt.
+
+------Revisionsanzeiger------
+
+Version			Datum			Verantwortlicher								Bemerkung
+******************************************************************************************************************************************************************
+
+1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+
+####################################################################################################################*)
 VAR_INPUT
     auiTarget     : ARRAY[1..2] OF UINT;    // Zielposition 0..100 %
     axMove        : ARRAY[1..2] OF BOOL;    // Flanke: Zielposition senden
@@ -37,8 +59,13 @@ VAR
     i         : INT;
     xErr      : BOOL;
 END_VAR
+
+// Geraeteparameter fuer die Basis (erwarteter Modultyp)
 uiTypeA := 5514;
 uiTypeB := 5514;
+
+// Konfigurationsliste: Freigabe, Laufzeiten und Verzoegerungen je Kanal, DI-Parameter.
+// Geschrieben wird nur auf Flanke xWriteConfig
 CfgSet(4, 1900, WORD_TO_UINT(stConfig.wEnable));
 FOR i := 1 TO 2 DO
     CfgSet(INT_TO_UINT(4 + i),  INT_TO_UINT(1909 + i), stConfig.auiPrescaler[i]);
@@ -54,7 +81,11 @@ CfgSet(20, 1991, WORD_TO_UINT(stConfig.wDiControlMask));
 CfgSet(21, 1100, WORD_TO_UINT(stConfig.wInvert));
 CfgSet(22, 1101, WORD_TO_UINT(stConfig.wDelayMask));
 CfgSet(23, 1111, stConfig.uiDelayTime);
+
+// Basis aufrufen (Typ, Firmware, Lampentest, Konfigurationsablauf)
 SUPER^();
+
+// Gelesene Ist-Konfiguration zurueckgeben
 stConfigActual.wEnable := UINT_TO_WORD(CfgAct(4));
 FOR i := 1 TO 2 DO
     stConfigActual.auiPrescaler[i]    := CfgAct(INT_TO_UINT(4 + i));
@@ -71,49 +102,107 @@ stConfigActual.wInvert        := UINT_TO_WORD(CfgAct(21));
 stConfigActual.wDelayMask     := UINT_TO_WORD(CfgAct(22));
 stConfigActual.uiDelayTime    := CfgAct(23);
 
-fbDI(itfMaster := itfMaster, xEnable := xEnable, anyValue := wDI, byUnitId := byUnitId,
-     uiAddress := RegAdr(101), eDataType := PAMB.E_MbDataType.WORD_,
-     eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := tInterval);
+// Digitaleingaenge R101 lesen (zyklisch) und in Bits zerlegen
+fbDI(
+    itfMaster := itfMaster,
+    xEnable   := xEnable,
+    anyValue  := wDI,
+    byUnitId  := byUnitId,
+    uiAddress := RegAdr(101),
+    eDataType := PAMB.E_MbDataType.WORD_,
+    eMode     := PAMB.E_MbMode.READ_CYCLIC,
+    tInterval := tInterval);
 WordToBits(wValue := wDI, pBits := ADR(axDI[1]), uiCount := 4);
 
-fbDO(itfMaster := itfMaster, xEnable := xEnable, anyValue := wDO, byUnitId := byUnitId,
-     uiAddress := RegAdr(111), eDataType := PAMB.E_MbDataType.WORD_,
-     eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := tInterval);
+// Istzustand der Ausgaenge R111 lesen (zyklisch)
+fbDO(
+    itfMaster := itfMaster,
+    xEnable   := xEnable,
+    anyValue  := wDO,
+    byUnitId  := byUnitId,
+    uiAddress := RegAdr(111),
+    eDataType := PAMB.E_MbDataType.WORD_,
+    eMode     := PAMB.E_MbMode.READ_CYCLIC,
+    tInterval := tInterval);
 WordToBits(wValue := wDO, pBits := ADR(axDOState[1]), uiCount := 4);
 
-fbSwitch(itfMaster := itfMaster, xEnable := xEnable, anyValue := wSwitch, byUnitId := byUnitId,
-         uiAddress := RegAdr(153), eDataType := PAMB.E_MbDataType.WORD_,
-         eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := tSlowInterval);
+// Schalterstellungen R153 lesen (langsamer Zyklus)
+fbSwitch(
+    itfMaster := itfMaster,
+    xEnable   := xEnable,
+    anyValue  := wSwitch,
+    byUnitId  := byUnitId,
+    uiAddress := RegAdr(153),
+    eDataType := PAMB.E_MbDataType.WORD_,
+    eMode     := PAMB.E_MbMode.READ_CYCLIC,
+    tInterval := tSlowInterval);
 
+// Je Jalousiekanal: Position, Status und Betrieb lesen, Ziel und Initialfahrt schreiben
 xErr := fbDI.xError OR fbDO.xError OR fbSwitch.xError;
 FOR i := 1 TO 2 DO
-    afbPos[i](itfMaster := itfMaster, xEnable := xEnable, anyValue := auiPosition[i], byUnitId := byUnitId,
-              uiAddress := RegAdr(INT_TO_UINT(1839 + i)), eDataType := PAMB.E_MbDataType.UINT_,
-              eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := tSlowInterval);
-    afbStat[i](itfMaster := itfMaster, xEnable := xEnable, anyValue := awStatus[i], byUnitId := byUnitId,
-               uiAddress := RegAdr(INT_TO_UINT(1819 + i)), eDataType := PAMB.E_MbDataType.WORD_,
-               eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := tSlowInterval);
-    afbOp[i](itfMaster := itfMaster, xEnable := xEnable, anyValue := auiOperation[i], byUnitId := byUnitId,
-             uiAddress := RegAdr(INT_TO_UINT(1829 + i)), eDataType := PAMB.E_MbDataType.UINT_,
-             eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := tSlowInterval);
+    // Istposition R1840/1841 lesen
+    afbPos[i](
+        itfMaster := itfMaster,
+        xEnable   := xEnable,
+        anyValue  := auiPosition[i],
+        byUnitId  := byUnitId,
+        uiAddress := RegAdr(INT_TO_UINT(1839 + i)),
+        eDataType := PAMB.E_MbDataType.UINT_,
+        eMode     := PAMB.E_MbMode.READ_CYCLIC,
+        tInterval := tSlowInterval);
+    // Status R1820/1821 lesen
+    afbStat[i](
+        itfMaster := itfMaster,
+        xEnable   := xEnable,
+        anyValue  := awStatus[i],
+        byUnitId  := byUnitId,
+        uiAddress := RegAdr(INT_TO_UINT(1819 + i)),
+        eDataType := PAMB.E_MbDataType.WORD_,
+        eMode     := PAMB.E_MbMode.READ_CYCLIC,
+        tInterval := tSlowInterval);
+    // Betrieb R1830/1831 lesen
+    afbOp[i](
+        itfMaster := itfMaster,
+        xEnable   := xEnable,
+        anyValue  := auiOperation[i],
+        byUnitId  := byUnitId,
+        uiAddress := RegAdr(INT_TO_UINT(1829 + i)),
+        eDataType := PAMB.E_MbDataType.UINT_,
+        eMode     := PAMB.E_MbMode.READ_CYCLIC,
+        tInterval := tSlowInterval);
 
+    // Zielposition auf 100 % begrenzen und R1800/1801 nur auf Flanke axMove schreiben
     auiTgtLim[i] := MIN(auiTarget[i], 100);
-    afbTarget[i](itfMaster := itfMaster, xEnable := xEnable, anyValue := auiTgtLim[i], byUnitId := byUnitId,
-                 uiAddress := RegAdr(INT_TO_UINT(1799 + i)), eDataType := PAMB.E_MbDataType.UINT_,
-                 eMode := PAMB.E_MbMode.WRITE_TRIGGER, xExecute := axMove[i]);
+    afbTarget[i](
+        itfMaster := itfMaster,
+        xEnable   := xEnable,
+        anyValue  := auiTgtLim[i],
+        byUnitId  := byUnitId,
+        uiAddress := RegAdr(INT_TO_UINT(1799 + i)),
+        eDataType := PAMB.E_MbDataType.UINT_,
+        eMode     := PAMB.E_MbMode.WRITE_TRIGGER,
+        xExecute  := axMove[i]);
 
+    // Initialfahrt: Befehl 16#81 (auf 0 %) bzw. 16#82 (auf 100 %) nach R1820/1821
     IF axInitClose[i] THEN
         awInitCmd[i] := 16#81;
     ELSIF axInitOpen[i] THEN
         awInitCmd[i] := 16#82;
     END_IF
-    afbInit[i](itfMaster := itfMaster, xEnable := xEnable, anyValue := awInitCmd[i], byUnitId := byUnitId,
-               uiAddress := RegAdr(INT_TO_UINT(1819 + i)), eDataType := PAMB.E_MbDataType.WORD_,
-               eMode := PAMB.E_MbMode.WRITE_TRIGGER, xExecute := axInitClose[i] OR axInitOpen[i]);
+    afbInit[i](
+        itfMaster := itfMaster,
+        xEnable   := xEnable,
+        anyValue  := awInitCmd[i],
+        byUnitId  := byUnitId,
+        uiAddress := RegAdr(INT_TO_UINT(1819 + i)),
+        eDataType := PAMB.E_MbDataType.WORD_,
+        eMode     := PAMB.E_MbMode.WRITE_TRIGGER,
+        xExecute  := axInitClose[i] OR axInitOpen[i]);
 
     xErr := xErr OR afbPos[i].xError OR afbStat[i].xError OR afbOp[i].xError
                  OR afbTarget[i].xError OR afbInit[i].xError;
 END_FOR
 
+// Sammelfehler: Kommunikationsfehler dieses Bausteins ergaenzen
 xError := xError OR (xEnable AND xErr);
 END_FUNCTION_BLOCK
