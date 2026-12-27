@@ -1,11 +1,33 @@
-// Gemeinsame Basis aller romod-Geraeteinstanzen (romutec, Modbus RTU).
-// Die Module kennen nur FC 03/06/16 (Holding Register).
-// Registernummern "R xxx" aus der romutec-Doku; Telegrammadresse = R + iAddrOffset.
-// Liest zyklisch Modultyp (R10) und Firmware (R12) und prueft den Typ.
-// Konfiguration: Die Ableitung traegt ihre Register mit CfgSet ein (vor SUPER^()).
-// Geschrieben wird nur auf Flanke xWriteConfig, Register fuer Register (viele liegen im EEPROM).
-// Gelesen wird einmal, sobald das Modul online ist, nach jedem Schreiben und auf Flanke xReadConfig.
 FUNCTION_BLOCK FB_RomodBase
+(*####################################################################################################################
+Erstellt durch:
+
+pAutomation.io
+Jens Pasch
+
+Bibliothek:		PA_Modbus_Romutec (Namespace PAMBR), benoetigt PA_Modbus (PAMB)
+Baustein:		FB_RomodBase
+Lizenz:			Apache 2.0
+
+Compiler Version:	3.5.22.30
+
+Beschreibung:
+Gemeinsame Basis aller romod-Geraeteinstanzen (romutec, Modbus RTU).
+Die Module kennen nur FC 03/06/16 (Holding Register).
+Registernummern "R xxx" aus der romutec-Doku; Telegrammadresse = R + iAddrOffset.
+Liest zyklisch Modultyp (R10) und Firmware (R12) und prueft den Typ.
+Konfiguration: Die Ableitung traegt ihre Register mit CfgSet ein (vor SUPER^()).
+Geschrieben wird nur auf Flanke xWriteConfig, Register fuer Register (viele liegen im EEPROM).
+Gelesen wird einmal, sobald das Modul online ist, nach jedem Schreiben und auf Flanke xReadConfig.
+
+------Revisionsanzeiger------
+
+Version			Datum			Verantwortlicher								Bemerkung
+******************************************************************************************************************************************************************
+
+1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+
+####################################################################################################################*)
 VAR_INPUT
     itfMaster   : PAMB.I_MbMaster;      // Kopf (RTU oder TCP-Gateway)
     xEnable     : BOOL := TRUE;
@@ -64,16 +86,41 @@ END_VAR
 VAR CONSTANT
     CFG_MAX : UINT := 40;
 END_VAR
-fbType(itfMaster := itfMaster, xEnable := xEnable, anyValue := uiModuleType, byUnitId := byUnitId,
-       uiAddress := RegAdr(uiTypeReg), eDataType := PAMB.E_MbDataType.UINT_,
-       eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := T#10S);
-fbFw(itfMaster := itfMaster, xEnable := xEnable, anyValue := uiFirmware, byUnitId := byUnitId,
-     uiAddress := RegAdr(uiFwReg), eDataType := PAMB.E_MbDataType.UINT_,
-     eMode := PAMB.E_MbMode.READ_CYCLIC, tInterval := T#60S);
-fbLamp(itfMaster := itfMaster, xEnable := xEnable AND uiLampReg <> 0, anyValue := wLampCmd, byUnitId := byUnitId,
-       uiAddress := RegAdr(uiLampReg), eDataType := PAMB.E_MbDataType.WORD_,
-       eMode := PAMB.E_MbMode.WRITE_TRIGGER, xExecute := xLampTest);
 
+// Modultyp lesen (zyklisch alle 10 s)
+fbType(
+    itfMaster := itfMaster,
+    xEnable   := xEnable,
+    anyValue  := uiModuleType,
+    byUnitId  := byUnitId,
+    uiAddress := RegAdr(uiTypeReg),
+    eDataType := PAMB.E_MbDataType.UINT_,
+    eMode     := PAMB.E_MbMode.READ_CYCLIC,
+    tInterval := T#10S);
+
+// Firmwarestand lesen (zyklisch alle 60 s)
+fbFw(
+    itfMaster := itfMaster,
+    xEnable   := xEnable,
+    anyValue  := uiFirmware,
+    byUnitId  := byUnitId,
+    uiAddress := RegAdr(uiFwReg),
+    eDataType := PAMB.E_MbDataType.UINT_,
+    eMode     := PAMB.E_MbMode.READ_CYCLIC,
+    tInterval := T#60S);
+
+// Lampentest auf Flanke xLampTest (entfaellt, wenn die Ableitung ihn selbst macht)
+fbLamp(
+    itfMaster := itfMaster,
+    xEnable   := xEnable AND uiLampReg <> 0,
+    anyValue  := wLampCmd,
+    byUnitId  := byUnitId,
+    uiAddress := RegAdr(uiLampReg),
+    eDataType := PAMB.E_MbDataType.WORD_,
+    eMode     := PAMB.E_MbMode.WRITE_TRIGGER,
+    xExecute  := xLampTest);
+
+// Online-Status und Typpruefung
 xOnline := xEnable AND fbType.udiOkCount > 0 AND NOT fbType.xError;
 xTypeOk := uiModuleType <> 0 AND (uiModuleType = uiTypeA OR uiModuleType = uiTypeB);
 
@@ -85,6 +132,7 @@ IF xCommonCfg THEN
 END_IF
 
 // ---- Ablauf Konfiguration ----
+// Flanken auswerten, Lesen anfordern
 rtWrite(CLK := xWriteConfig);
 rtRead(CLK := xReadConfig);
 IF rtRead.Q THEN
@@ -94,6 +142,7 @@ IF NOT xOnline THEN
     xReadPending := TRUE;          // nach Wiederkehr neu lesen
 END_IF
 
+// Schrittkette: 0 Ruhe, 10..12 Register schreiben, 20..22 Register lesen
 CASE iCfgState OF
 0:  xCfgExec := FALSE;
     IF xOnline AND xTypeOk THEN
@@ -151,16 +200,32 @@ CASE iCfgState OF
         uiCfgIdx := uiCfgIdx + 1; iCfgState := 20;
     END_IF
 END_CASE
+// Baustein gesperrt: Schrittkette zuruecksetzen
 IF NOT xEnable THEN
     iCfgState := 0; xCfgExec := FALSE;
 END_IF
 
-fbCfgWr(itfMaster := itfMaster, xEnable := xEnable, anyValue := wCfgWr, byUnitId := byUnitId,
-        uiAddress := RegAdr(auiCfgReg[LIMIT(1, uiCfgIdx, CFG_MAX)]), eDataType := PAMB.E_MbDataType.WORD_,
-        eMode := PAMB.E_MbMode.WRITE_TRIGGER, xExecute := xCfgExec AND iCfgState >= 10 AND iCfgState < 20);
-fbCfgRd(itfMaster := itfMaster, xEnable := xEnable, anyValue := wCfgRd, byUnitId := byUnitId,
-        uiAddress := RegAdr(auiCfgReg[LIMIT(1, uiCfgIdx, CFG_MAX)]), eDataType := PAMB.E_MbDataType.WORD_,
-        eMode := PAMB.E_MbMode.READ_TRIGGER, xExecute := xCfgExec AND iCfgState >= 20);
+// Einzelregister fuer den Konfigurationsablauf schreiben
+fbCfgWr(
+    itfMaster := itfMaster,
+    xEnable   := xEnable,
+    anyValue  := wCfgWr,
+    byUnitId  := byUnitId,
+    uiAddress := RegAdr(auiCfgReg[LIMIT(1, uiCfgIdx, CFG_MAX)]),
+    eDataType := PAMB.E_MbDataType.WORD_,
+    eMode     := PAMB.E_MbMode.WRITE_TRIGGER,
+    xExecute  := xCfgExec AND iCfgState >= 10 AND iCfgState < 20);
+
+// Einzelregister fuer den Konfigurationsablauf lesen
+fbCfgRd(
+    itfMaster := itfMaster,
+    xEnable   := xEnable,
+    anyValue  := wCfgRd,
+    byUnitId  := byUnitId,
+    uiAddress := RegAdr(auiCfgReg[LIMIT(1, uiCfgIdx, CFG_MAX)]),
+    eDataType := PAMB.E_MbDataType.WORD_,
+    eMode     := PAMB.E_MbMode.READ_TRIGGER,
+    xExecute  := xCfgExec AND iCfgState >= 20);
 xConfigBusy := iCfgState <> 0;
 
 // Ist-Werte gemeinsam
@@ -170,6 +235,7 @@ IF xCommonCfg THEN
     stCommonCfgActual.uiBusTimeout := WORD_TO_UINT(awCfgAct[3]);
 END_IF
 
+// Vorgabe und Ist-Konfiguration vergleichen
 xConfigMismatch := FALSE;
 IF xConfigValid THEN
     FOR uiK := 1 TO uiCfgCount DO
@@ -179,9 +245,11 @@ IF xConfigValid THEN
     END_FOR
 END_IF
 
+// Sammelfehler: keine Antwort oder falscher Modultyp
 xError := xEnable AND (fbType.xError OR (fbType.udiOkCount > 0 AND NOT xTypeOk));
 
 METHOD PROTECTED BitsToWord : WORD
+// BOOL-Array (ab pBits, uiCount Elemente) in ein WORD packen, Element 0 = Bit 0
 VAR_INPUT
     pBits  : POINTER TO BOOL;
     uiCount: UINT;
@@ -198,8 +266,8 @@ FOR i := 0 TO uiCount - 1 DO
 END_FOR
 END_METHOD
 
-// Gelesenen Ist-Wert eines Konfigurationsregisters holen
 METHOD PROTECTED CfgAct : UINT
+// Gelesenen Ist-Wert eines Konfigurationsregisters holen
 VAR_INPUT
     uiIdx : UINT;
 END_VAR
@@ -207,8 +275,8 @@ IF uiIdx < 1 OR uiIdx > CFG_MAX THEN RETURN; END_IF
 CfgAct := WORD_TO_UINT(awCfgAct[uiIdx]);
 END_METHOD
 
-// Konfigurationsregister eintragen (Index 1..3 belegt die Basis, Ableitungen ab 4)
 METHOD PROTECTED CfgSet
+// Konfigurationsregister eintragen (Index 1..3 belegt die Basis, Ableitungen ab 4)
 VAR_INPUT
     uiIdx  : UINT;
     uiReg  : UINT;     // Registernummer laut Doku
@@ -222,8 +290,8 @@ IF uiIdx > uiCfgCount THEN
 END_IF
 END_METHOD
 
-// Liefert den gemeinsamen Status fuer GVL / Visualisierung
 METHOD GetStatus : ST_RomodStatus
+// Liefert den gemeinsamen Status fuer GVL / Visualisierung
 GetStatus.xOnline         := xOnline;
 GetStatus.xTypeOk         := xTypeOk;
 GetStatus.xError          := xError;
@@ -232,8 +300,8 @@ GetStatus.uiFirmware      := uiFirmware;
 GetStatus.xConfigMismatch := xConfigMismatch;
 END_METHOD
 
-// Telegrammadresse aus der Registernummer der Doku
 METHOD PROTECTED RegAdr : UINT
+// Telegrammadresse aus der Registernummer der Doku
 VAR_INPUT
     uiReg : UINT;      // Registernummer laut Doku
 END_VAR
@@ -241,6 +309,7 @@ RegAdr := INT_TO_UINT(UINT_TO_INT(uiReg) + iAddrOffset);
 END_METHOD
 
 METHOD PROTECTED WordToBits
+// WORD in ein BOOL-Array (ab pBits, uiCount Elemente) zerlegen, Bit 0 = Element 0
 VAR_INPUT
     wValue : WORD;
     pBits  : POINTER TO BOOL;   // erstes Element des Ziel-Arrays
