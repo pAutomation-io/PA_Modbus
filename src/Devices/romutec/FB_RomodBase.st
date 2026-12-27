@@ -62,7 +62,7 @@ VAR
     uiK       : UINT;
 END_VAR
 VAR CONSTANT
-    CFG_MAX : UINT := 40;
+    CFG_MAX : UINT := 60;
 END_VAR
 fbType(itfMaster := itfMaster, xEnable := xEnable, anyValue := uiModuleType, byUnitId := byUnitId,
        uiAddress := RegAdr(uiTypeReg), eDataType := PAMB.E_MbDataType.UINT_,

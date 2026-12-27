@@ -11,7 +11,7 @@ Maßgeblich ist die Bibliothek in `library/`. Methoden und Properties stehen jew
 | `Rtu/` | Modbus-RTU-Master `FB_MbRtuMaster` |
 | `Slave/` | Registerabbild, TCP-/RTU-Slave, `FB_MbSlaveValue` |
 
-Stand: PA_Modbus 1.0.1.0 und PA_Modbus_Romutec 1.1.0.0 (14.12.2026). Der Quellcode von PA_Modbus ist seit 1.0.0.0 unverändert, 1.0.1.0 entfernt nur den leeren Projektinfo-Schlüssel „Placeholder“.
+Stand: PA_Modbus 1.0.1.0 und PA_Modbus_Romutec 1.1.0.0 (14.12.2026). Die FBM-Bausteine und `CFG_MAX` = 60 in `FB_RomodBase` kommen mit PA_Modbus_Romutec 1.2.0.0. Der Quellcode von PA_Modbus ist seit 1.0.0.0 unverändert, 1.0.1.0 entfernt nur den leeren Projektinfo-Schlüssel „Placeholder“.
 
 Seit 19.12.2026 haben alle Bausteine (FB, FC, Interfaces) den Kopfkasten nach FB_BelimoEnergyValve und kommentierte Anweisungsblöcke. Die Logik ist unverändert.
 
@@ -19,4 +19,4 @@ Seit 19.12.2026 haben alle Bausteine (FB, FC, Interfaces) den Kopfkasten nach FB
 
 | Ordner | Inhalt |
 |---|---|
-| `Devices/romutec` | Basisbaustein, romod 16DI/8DO/8DO-R/4DIO-R/4DO-R/8AO/8AI/4DI2DO-R-3P, FBX-8UX2DO-R, Konfig- und Datenstrukturen, siehe [README](Devices/romutec/README.md) |
+| `Devices/romutec` | Basisbaustein, romod 16DI/8DO/8DO-R/4DIO-R/4DO-R/8AO/8AI/4DI2DO-R-3P, FBX-8UX2DO-R, FBM-4DI2DO-R/4DI4DO-RS/2DI1DO-R/8DI/4DI, Konfig- und Datenstrukturen, siehe [README](Devices/romutec/README.md) |
