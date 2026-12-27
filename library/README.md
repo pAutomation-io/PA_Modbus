@@ -7,6 +7,9 @@ PA_Modbus und alle Gerätebibliotheken in einem Projekt immer gemeinsam umstelle
 
 | Bibliothek | Version | Änderung |
 |---|---|---|
+| PA_Modbus | 1.2.0.0 | Modbus-Mitschnitt und Busscan für das Webinterface der IPC Box: `FB_MbTraceServer`, `I_MbTraceSource`. `I_MbMaster` unverändert. |
+| PA_Modbus_Romutec | 1.3.1.0 | Nur Abhängigkeit auf PA_Modbus 1.2.0.0. |
+| PA_Modbus_Devices | 1.1.1.0 | Nur Abhängigkeit auf PA_Modbus 1.2.0.0. |
 | PA_Modbus | 1.1.0.0 | Signalaufbereitung ergänzt: `FB_MbAnaSignal`, `FB_MbBinSignal` mit Strukturen und Aufzählungen. |
 | PA_Modbus_Romutec | 1.3.0.0 | FBM-Module und Signalaufbereitung je Kanal ergänzt, Abhängigkeit auf PA_Modbus 1.1.0.0. |
 | PA_Modbus_Devices | 1.1.0.0 | Erstmals hier: S+S, Grundfos und Belimo zusammen (Namespace `PAMBD`), mit Signalaufbereitung, Abhängigkeit auf PA_Modbus 1.1.0.0. |

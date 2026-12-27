@@ -1,4 +1,4 @@
-FUNCTION_BLOCK FB_MbTcpMaster IMPLEMENTS I_MbMaster
+FUNCTION_BLOCK FB_MbTcpMaster IMPLEMENTS I_MbMaster, I_MbTraceSource
 (*####################################################################################################################
 Erstellt durch:
 
@@ -24,6 +24,7 @@ Version			Datum			Verantwortlicher								Bemerkung
 ******************************************************************************************************************************************************************
 
 1.0.0			19.12.2026		Jens Pasch (pAutomation.io)						Erstellung (Stand PA_Modbus 1.0.1.0)
+1.1.0			27.12.2026		Jens Pasch (pAutomation.io)						Mitschnitt fuer das Webinterface (I_MbTraceSource)
 
 ####################################################################################################################*)
 VAR_INPUT
@@ -51,6 +52,7 @@ VAR_OUTPUT
 END_VAR
 VAR
     fbDevices   : FB_MbDeviceStatus;
+    fbTrace     : FB_MbTraceBuffer;
     eState      : E_MbTcpState := E_MbTcpState.DISABLED;
     hSocket     : RTS_IEC_HANDLE := RTS_INVALID_HANDLE;
     stAddr      : SOCKADDRESS;
@@ -162,6 +164,7 @@ E_MbTcpState.WAIT_RESPONSE:
     tonTimer(IN := TRUE, PT := tResponseTimeout);
     CASE ReceiveAvailable() OF
     -1:
+        fbTrace.AddEntry(E_MbError.CONNECTION_LOST, uiTry, ADR(abyTx), uiTxLen, ADR(abyRx), uiRxLen, 0);
         FinishJob(E_MbError.CONNECTION_LOST);
         ConnectionError(E_MbError.CONNECTION_LOST, udiResult);
     1:
@@ -174,9 +177,11 @@ E_MbTcpState.WAIT_RESPONSE:
                 IF abyRx[0] = WORD_TO_BYTE(SHR(wTransId, 8)) AND abyRx[1] = WORD_TO_BYTE(wTransId) THEN
                     udiRxCount := udiRxCount + 1;
                     eErr := FC_MbParsePdu(pJob, ADR(abyRx[7]), uiMbapLen - 1);
+                    fbTrace.AddEntry(eErr, uiTry, ADR(abyTx), uiTxLen, ADR(abyRx), 6 + uiMbapLen, 0);
                     FinishJob(eErr);
                     eState := E_MbTcpState.READY;
                 ELSE
+                    fbTrace.AddEntry(E_MbError.INVALID_RESPONSE, uiTry, ADR(abyTx), uiTxLen, ADR(abyRx), 6 + uiMbapLen, 0);
                     uiRxLen := 0;                 // alte Antwort, verwerfen und weiter warten
                 END_IF
             END_IF
@@ -186,6 +191,7 @@ E_MbTcpState.WAIT_RESPONSE:
     // Timeout: wiederholen bis uiRetries, danach Auftrag mit TIMEOUT beenden
     IF eState = E_MbTcpState.WAIT_RESPONSE AND tonTimer.Q THEN
         udiTimeoutCount := udiTimeoutCount + 1;
+        fbTrace.AddEntry(E_MbError.TIMEOUT, uiTry, ADR(abyTx), uiTxLen, ADR(abyRx), uiRxLen, 0);
         IF uiTry < uiRetries THEN
             uiTry := uiTry + 1;
             IF NOT SendJob() THEN
@@ -389,6 +395,7 @@ uiRxLen := 0;
 // Senden, bei Fehler Verbindung neu aufbauen
 diSent := SysSockSend(hSocket, ADR(abyTx), uiTxLen, 0, ADR(udiResult));
 IF diSent <> uiTxLen THEN
+    fbTrace.AddEntry(E_MbError.SEND_FAILED, uiTry, ADR(abyTx), uiTxLen, ADR(abyRx), 0, 0);
     FinishJob(E_MbError.SEND_FAILED);
     ConnectionError(E_MbError.SEND_FAILED, udiResult);
     RETURN;
@@ -396,6 +403,7 @@ END_IF
 
 // Gesendet: Antwortzeit ueberwachen
 udiTxCount := udiTxCount + 1;
+fbTrace.Start();
 tonTimer(IN := FALSE);
 tonTimer(IN := TRUE, PT := tResponseTimeout);
 SendJob := TRUE;
@@ -438,8 +446,60 @@ uiQHead := uiNext;
 Submit := TRUE;
 END_METHOD
 
+METHOD ScanStart : BOOL
+// I_MbTraceSource: Busscan gibt es nur am RTU-Kopf
+VAR_INPUT
+    byFrom : BYTE;
+    byTo   : BYTE;
+END_VAR
+
+ScanStart := FALSE;
+END_METHOD
+
+METHOD ScanStatus : BOOL
+// I_MbTraceSource: Busscan gibt es nur am RTU-Kopf
+VAR_INPUT
+    pStatus : POINTER TO ST_MbScan;
+END_VAR
+
+ScanStatus := FALSE;
+END_METHOD
+
+METHOD ScanStop
+// I_MbTraceSource: Busscan gibt es nur am RTU-Kopf
+;
+END_METHOD
+
+METHOD TraceEnable
+// I_MbTraceSource: Mitschnitt ein- oder ausschalten
+VAR_INPUT
+    xOn : BOOL;
+END_VAR
+
+fbTrace.Enable(xOn);
+END_METHOD
+
+METHOD TraceRead : BOOL
+// I_MbTraceSource: aeltesten Eintrag abholen; FALSE, wenn keiner da ist
+VAR_INPUT
+    pEntry : POINTER TO ST_MbTrace;
+END_VAR
+
+TraceRead := fbTrace.Read(pEntry);
+END_METHOD
+
 PROPERTY_GET IsConnected : BOOL
 // I_MbMaster: TRUE, solange die TCP-Verbindung steht
 IsConnected := xConnected;
+END_PROPERTY
+
+PROPERTY_GET TraceLost : UDINT
+// I_MbTraceSource: wegen vollem Puffer verworfene Eintraege
+TraceLost := fbTrace.udiLost;
+END_PROPERTY
+
+PROPERTY_GET TraceName : STRING(40)
+// I_MbTraceSource: Name des Kopfs im Mitschnitt
+TraceName := CONCAT(CONCAT(CONCAT('TCP:', sIpAddress), ':'), TO_STRING(uiPort));
 END_PROPERTY
 END_FUNCTION_BLOCK

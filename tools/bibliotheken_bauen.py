@@ -17,14 +17,14 @@ HIER = os.path.dirname(os.path.abspath(globals().get('__file__') or sys.argv[0])
 WURZEL = os.path.dirname(HIER)
 AUS = os.path.join(WURZEL, 'ausgabe')
 LIZENZHINWEIS = u'No valid license is available.'
-PAMB = u'1.1.0.0'
+PAMB = u'1.2.0.0'
 
 # Quelle: (Ordner unter src, Zielordner fuer neue Objekte)
 BIBLIOTHEKEN = [
     dict(name=u'PA_Modbus', version=PAMB, pamb=False,
-         quellen=[('Types', ['Types']), ('Core', ['Core']), ('Signal', ['Signal']), ('Tcp', ['Tcp']), ('Rtu', ['Rtu']), ('Slave', ['Slave'])]),
-    dict(name=u'PA_Modbus_Romutec', version=u'1.3.0.0', pamb=True, quellen=[('Devices/romutec', ['Romod'])]),
-    dict(name=u'PA_Modbus_Devices', version=u'1.1.0.0', pamb=True,
+         quellen=[('Types', ['Types']), ('Core', ['Core']), ('Signal', ['Signal']), ('Tcp', ['Tcp']), ('Rtu', ['Rtu']), ('Slave', ['Slave']), ('Trace', ['Trace'])]),
+    dict(name=u'PA_Modbus_Romutec', version=u'1.3.1.0', pamb=True, quellen=[('Devices/romutec', ['Romod'])]),
+    dict(name=u'PA_Modbus_Devices', version=u'1.1.1.0', pamb=True,
          quellen=[('Devices/spluss', ['SplusS']), ('Devices/grundfos', ['Grundfos']), ('Devices/belimo', ['Belimo'])],
          kopf=u'PA_Modbus_Devices (Namespace PAMBD), benoetigt PA_Modbus (PAMB)'),
 ]
@@ -300,7 +300,7 @@ def alle_instanzen():
 def testquellen():
     beispiele = os.path.join(WURZEL, 'examples')
     return (lies_ordner(os.path.join(WURZEL, 'tests')) + lies_ordner(os.path.join(beispiele, 'signal'))
-            + lies_ordner(os.path.join(beispiele, 'romutec')))
+            + lies_ordner(os.path.join(beispiele, 'romutec')) + lies_ordner(os.path.join(beispiele, 'mitschnitt')))
 
 
 def testen():
@@ -331,7 +331,7 @@ def testen():
         for p in programme:
             t.pous.add(p)
         return t
-    t = aufgabe('PRG_TestSignal', 'PRG_TestGeraete', 'PRG_AlleGeraete', 'PRG_Bsp_Signal', 'PRG_Bsp_FbmBsk')
+    t = aufgabe('PRG_TestSignal', 'PRG_TestGeraete', 'PRG_AlleGeraete', 'PRG_Bsp_Signal', 'PRG_Bsp_FbmBsk', 'PRG_TestMitschnitt', 'PRG_Bsp_Mitschnitt')
     app.build()
     app.generate_code()
     fehler, warnungen = meldungen()
@@ -343,7 +343,7 @@ def testen():
 
     # 2. in der Simulation nur die Tests, ohne Netzwerk und Schnittstellen
     t.remove()
-    aufgabe('PRG_TestSignal', 'PRG_TestGeraete')
+    aufgabe('PRG_TestSignal', 'PRG_TestGeraete', 'PRG_TestMitschnitt')
     projekt.save()
     geraet = projekt.find('Steuerung', False)[0]
     geraet.set_simulation_mode(True)
@@ -354,9 +354,10 @@ def testen():
         online_app.start()
         for _ in range(40):
             system.delay(1000)
-            if online_app.read_value('PRG_TestGeraete.xDone') == 'TRUE' and online_app.read_value('PRG_TestSignal.xDone') == 'TRUE':
+            if online_app.read_value('PRG_TestGeraete.xDone') == 'TRUE' and online_app.read_value('PRG_TestSignal.xDone') == 'TRUE' \
+                    and online_app.read_value('PRG_TestMitschnitt.xDone') == 'TRUE':
                 break
-        for prg, n in (('PRG_TestSignal', 20), ('PRG_TestGeraete', 18)):
+        for prg, n in (('PRG_TestSignal', 20), ('PRG_TestGeraete', 18), ('PRG_TestMitschnitt', 18)):
             falsch = [i for i in range(1, n + 1) if online_app.read_value('%s.axOk[%d]' % (prg, i)) != 'TRUE']
             log(u'Simulation %s: %d von %d bestanden%s' % (prg, n - len(falsch), n, u', nicht: %s' % falsch if falsch else u''))
             ok = ok and not falsch
