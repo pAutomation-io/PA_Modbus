@@ -23,6 +23,7 @@ Schreiben: 00101..00104 Steuerwort, Regelungsart, Betriebsart, Sollwert (bei Aen
            zusaetzlich alle tRefresh, damit die Pumpe nach Spannungsausfall die Vorgaben wieder hat).
 Mit xReadOnly := TRUE schreibt der Baustein nichts (nur Ueberwachung).
 Werte, die die Pumpe nicht liefert (16#FFFF), stehen auf 0; Pruefung mit IsAvailable().
+Sollwert und Messwerte lassen sich ueber stSig... aufbereiten (Kennlinie, Offset, Grenzwert, Filter, Softwarehand).
 
 ------Revisionsanzeiger------
 
@@ -30,6 +31,7 @@ Version			Datum			Verantwortlicher								Bemerkung
 ******************************************************************************************************************************************************************
 
 1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+1.1.0			27.12.2026		Jens Pasch (pAutomation.io)						Signalaufbereitung ergaenzt (ab PA_Modbus 1.1.0.0)
 
 ####################################################################################################################*)
 VAR_INPUT
@@ -47,6 +49,13 @@ VAR_INPUT
     rSetpoint      : REAL;                          // 0..100 %: geregelt % des Sollwertbereichs, ungeregelt % der Nennfrequenz
     xResetAlarm    : BOOL;                          // Flanke: Alarm quittieren
     tRefresh       : TIME := T#10S;                 // Vorgaben zusaetzlich zyklisch schreiben, T#0S = nur bei Aenderung
+    stSigHead           : PAMB.ST_MbAnaCfg;   // Aufbereitung Foerderhoehe
+    stSigFlow           : PAMB.ST_MbAnaCfg;   // Aufbereitung Volumenstrom
+    stSigLiquidTemp     : PAMB.ST_MbAnaCfg;   // Aufbereitung Medientemperatur
+    stSigRemotePressure : PAMB.ST_MbAnaCfg;   // Aufbereitung externer Drucksensor
+    stSigRemoteTemp2    : PAMB.ST_MbAnaCfg;   // Aufbereitung externer Temperatursensor
+    stSigDiffPressure   : PAMB.ST_MbAnaCfg;   // Aufbereitung Differenzdruck
+    stSigSetpoint : PAMB.ST_MbAnaCfg;   // Aufbereitung Sollwert (Vorgabe zur Pumpe)
 END_VAR
 VAR_OUTPUT
     xOnline        : BOOL;                          // CIM antwortet
@@ -107,6 +116,15 @@ VAR_OUTPUT
     awCim          : ARRAY[21..37] OF WORD;         // CIM-Status 00021..00037
     awStatus       : ARRAY[201..225] OF WORD;       // Pumpenstatus 00201..00225
     awData         : ARRAY[301..362] OF WORD;       // Messwerte 00301..00362
+    xLimHead           : BOOL;   // Grenzwert verletzt: Foerderhoehe
+    xLimFlow           : BOOL;   // Grenzwert verletzt: Volumenstrom
+    xLimLiquidTemp     : BOOL;   // Grenzwert verletzt: Medientemperatur
+    xLimRemotePressure : BOOL;   // Grenzwert verletzt: externer Drucksensor
+    xLimRemoteTemp2    : BOOL;   // Grenzwert verletzt: externer Temperatursensor
+    xLimDiffPressure   : BOOL;   // Grenzwert verletzt: Differenzdruck
+    xOverrideActive    : BOOL;   // mindestens ein Signal auf Softwarehand
+    rSetpointOut : REAL;   // aufbereiteter Sollwert, geht an die Pumpe
+    xLimSetpoint : BOOL;   // Grenzwert verletzt: Sollwert
 END_VAR
 VAR
     fbCim      : PAMB.FB_MbValue;
@@ -119,6 +137,13 @@ VAR
     xRefresh   : BOOL;
     rtOnline   : R_TRIG;
     wSt        : WORD;
+    fbSigHead           : PAMB.FB_MbAnaSignal;
+    fbSigFlow           : PAMB.FB_MbAnaSignal;
+    fbSigLiquidTemp     : PAMB.FB_MbAnaSignal;
+    fbSigRemotePressure : PAMB.FB_MbAnaSignal;
+    fbSigRemoteTemp2    : PAMB.FB_MbAnaSignal;
+    fbSigDiffPressure   : PAMB.FB_MbAnaSignal;
+    fbSigSetpoint : PAMB.FB_MbAnaSignal;
 END_VAR
 VAR CONSTANT
     NA        : WORD := 16#FFFF;                    // "nicht verfuegbar"
@@ -166,6 +191,14 @@ uiUnitType    := WORD_TO_UINT(awCim[31]);
 uiUnitVersion := WORD_TO_UINT(awCim[32]);
 xTypeOk       := uiUnitFamily = 1 AND uiUnitType = 10;
 
+// Sollwert aufbereiten (Vorgabe: unveraendert)
+fbSigSetpoint(
+    rIn         := rSetpoint,
+    xValid      := TRUE,
+    stCfg       := stSigSetpoint,
+    rOut        => rSetpointOut,
+    xLimitAlarm => xLimSetpoint);
+
 // Steuerregister 00101..00104 zusammenstellen
 // ResetAlarm 2 s halten, damit das Bit sicher geschrieben wird (passt zu AutoAckControlBits 0 und 1)
 tpReset(IN := xResetAlarm, PT := T#2S);
@@ -175,7 +208,7 @@ awCtrl[101].1 := xOn;                               // OnOffReq
 awCtrl[101].2 := tpReset.Q;                         // ResetAlarm
 awCtrl[102]   := UINT_TO_WORD(eControlMode);
 awCtrl[103]   := UINT_TO_WORD(eOperationMode);
-awCtrl[104]   := REAL_TO_WORD(LIMIT(0.0, rSetpoint, 100.0) * 100.0);   // 0,01 %
+awCtrl[104]   := REAL_TO_WORD(LIMIT(0.0, rSetpointOut, 100.0) * 100.0);   // 0,01 %
 
 // Zusaetzliches Schreiben: alle tRefresh und nach Wiederkehr der Verbindung
 rtOnline(CLK := xOnline AND xTypeOk);
@@ -249,6 +282,51 @@ rHeatDiffTemp     := Scale(awData[356], 0.01);
 rVolume           := UDINT_TO_REAL(U32(357)) * 0.01;
 udiHeatEnergy2    := U32(359);
 rVolume2          := UDINT_TO_REAL(U32(361)) * 0.01;
+
+// Messwerte aufbereiten (Vorgabe: unveraendert)
+fbSigHead(
+    rIn         := rHead,
+    xValid      := xOnline AND xTypeOk AND IsAvailable(301),
+    stCfg       := stSigHead,
+    rOut        => rHead,
+    xLimitAlarm => xLimHead);
+fbSigFlow(
+    rIn         := rFlow,
+    xValid      := xOnline AND xTypeOk AND IsAvailable(302),
+    stCfg       := stSigFlow,
+    rOut        => rFlow,
+    xLimitAlarm => xLimFlow);
+fbSigLiquidTemp(
+    rIn         := rLiquidTemp,
+    xValid      := xOnline AND xTypeOk AND IsAvailable(322),
+    stCfg       := stSigLiquidTemp,
+    rOut        => rLiquidTemp,
+    xLimitAlarm => xLimLiquidTemp);
+fbSigRemotePressure(
+    rIn         := rRemotePressure,
+    xValid      := xOnline AND xTypeOk AND IsAvailable(316),
+    stCfg       := stSigRemotePressure,
+    rOut        => rRemotePressure,
+    xLimitAlarm => xLimRemotePressure);
+fbSigRemoteTemp2(
+    rIn         := rRemoteTemp2,
+    xValid      := xOnline AND xTypeOk AND IsAvailable(337),
+    stCfg       := stSigRemoteTemp2,
+    rOut        => rRemoteTemp2,
+    xLimitAlarm => xLimRemoteTemp2);
+fbSigDiffPressure(
+    rIn         := rDiffPressure,
+    xValid      := xOnline AND xTypeOk AND IsAvailable(339),
+    stCfg       := stSigDiffPressure,
+    rOut        => rDiffPressure,
+    xLimitAlarm => xLimDiffPressure);
+xOverrideActive := fbSigSetpoint.xManualActive
+                   OR fbSigHead.xManualActive
+                   OR fbSigFlow.xManualActive
+                   OR fbSigLiquidTemp.xManualActive
+                   OR fbSigRemotePressure.xManualActive
+                   OR fbSigRemoteTemp2.xManualActive
+                   OR fbSigDiffPressure.xManualActive;
 
 // Sammelfehler: Kommunikationsfehler oder falscher Geraetetyp
 xError := xEnable AND (fbCim.xError OR fbStatus.xError OR fbData.xError

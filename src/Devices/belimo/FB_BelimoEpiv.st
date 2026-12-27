@@ -17,6 +17,7 @@ EP..R+MOD, EP..F+MOD.
 Grundlage: Belimo Modbus Interface Description "2-way EPIV", V3.08.
 Antriebstyp Register 4 = 2 (VAV/EPIV). Sollwert 0..Max, Durchfluss in l/min.
 Fuer die Geraete mit Firmware 4.x (EP..R2+BAC) gilt eine andere Registerbeschreibung.
+Sollwert und Messwerte lassen sich ueber stSig... aufbereiten (Kennlinie, Offset, Grenzwert, Filter, Softwarehand).
 
 ------Revisionsanzeiger------
 
@@ -24,10 +25,13 @@ Version			Datum			Verantwortlicher								Bemerkung
 ******************************************************************************************************************************************************************
 
 1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+1.1.0			27.12.2026		Jens Pasch (pAutomation.io)						Signalaufbereitung ergaenzt (ab PA_Modbus 1.1.0.0)
 
 ####################################################################################################################*)
 VAR_INPUT
     stConfig : ST_BelimoEpivCfg;          // schreiben mit Flanke xWriteConfig
+    stSigFlow    : PAMB.ST_MbAnaCfg;   // Aufbereitung Durchfluss (gewaehlte Einheit)
+    stSigSensor1 : PAMB.ST_MbAnaCfg;   // Aufbereitung Sensor 1
 END_VAR
 VAR_OUTPUT
     rRelFlow       : REAL;                // Durchfluss in % von Vnom (Register 7)
@@ -37,11 +41,17 @@ VAR_OUTPUT
     rNomFlow       : REAL;                // Vnom in der gewaehlten Einheit (Register 113/114)
     rSensor1       : REAL;                // Sensor 1 (mV oder 0/1)
     stConfigActual : ST_BelimoEpivCfg;
+    xLimFlow    : BOOL;   // Grenzwert verletzt: Durchfluss (gewaehlte Einheit)
+    xLimSensor1 : BOOL;   // Grenzwert verletzt: Sensor 1
 END_VAR
 VAR
     fbNom   : PAMB.FB_MbValue;
     awNom   : ARRAY[0..3] OF WORD;        // Register 111..114
     uiReg   : UINT;
+    fbSigFlow    : PAMB.FB_MbAnaSignal;
+    fbSigSensor1 : PAMB.FB_MbAnaSignal;
+    rRawFlow     : REAL;   // Durchfluss (gewaehlte Einheit) vor der Aufbereitung
+    rRawSensor1  : REAL;   // Sensor 1 vor der Aufbereitung
 END_VAR
 
 // Geraeteparameter fuer die Basis (Typpruefung, Befehl, Stoermaske, Zwangssteuerung)
@@ -83,7 +93,7 @@ stConfigActual.rFsPosition     := UINT_TO_REAL(CfgAct(9)) * 0.01;
 IF fbOp.udiOkCount > 0 THEN
     rRelFlow      := RegToPct(awOp[7]);
     uiAbsFlowLmin := WORD_TO_UINT(awOp[8]);
-    rAbsFlow      := Flow32(wLow := awOp[11], wHigh := awOp[12]);
+    rRawFlow      := Flow32(wLow := awOp[11], wHigh := awOp[12]);
 END_IF
 
 // Register 111..114 lesen (zyklisch)
@@ -104,7 +114,24 @@ IF fbNom.udiOkCount > 0 THEN
 END_IF
 
 // Sensor 1 nach eingestelltem Fuehlertyp umrechnen
-rSensor1 := SensorValue(wRaw := wSensor1Raw, eType := stConfigActual.eSensorType);
+rRawSensor1 := SensorValue(wRaw := wSensor1Raw, eType := stConfigActual.eSensorType);
+
+// Messwerte aufbereiten (Vorgabe: unveraendert)
+fbSigFlow(
+    rIn         := rRawFlow,
+    xValid      := xOnline,
+    stCfg       := stSigFlow,
+    rOut        => rAbsFlow,
+    xLimitAlarm => xLimFlow);
+fbSigSensor1(
+    rIn         := rRawSensor1,
+    xValid      := xOnline AND wSensor1Raw <> 16#FFFF,
+    stCfg       := stSigSensor1,
+    rOut        => rSensor1,
+    xLimitAlarm => xLimSensor1);
+xOverrideActive := xOverrideActive
+                   OR fbSigFlow.xManualActive
+                   OR fbSigSensor1.xManualActive;
 
 // Sammelfehler: Kommunikationsfehler dieses Bausteins ergaenzen
 xError := xError OR (xEnable AND fbNom.xError);

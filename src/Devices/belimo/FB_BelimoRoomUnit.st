@@ -18,6 +18,7 @@ Grundlage: Belimo Modbus Interface Description "Room Operating Unit", Firmware 2
 Messwerte Register 1..8, Sollwerte und Betriebsart Register 11/12, 22/23 und 31..36.
 Die Sollwerte werden bei Aenderung geschrieben (Register < 100, nicht im EEPROM).
 Am Geraet verstellte Werte zeigen die ...Actual-Ausgaenge.
+Raumtemperatur und Feuchte lassen sich ueber stSig... aufbereiten (Kennlinie, Offset, Grenzwert, Filter, Softwarehand).
 
 ------Revisionsanzeiger------
 
@@ -25,6 +26,7 @@ Version			Datum			Verantwortlicher								Bemerkung
 ******************************************************************************************************************************************************************
 
 1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+1.1.0			27.12.2026		Jens Pasch (pAutomation.io)						Signalaufbereitung ergaenzt (ab PA_Modbus 1.1.0.0)
 
 ####################################################################################################################*)
 VAR_INPUT
@@ -40,6 +42,8 @@ VAR_INPUT
     xWindowIcon    : BOOL;                // Reg. 12 Fenstersymbol (wenn Reg. 137 = 1)
     xRewrite       : BOOL;                // Flanke: alle Sollwerte erneut senden
     stConfig       : ST_BelimoRoomUnitCfg;  // schreiben mit Flanke xWriteConfig
+    stSigRoomTemp : PAMB.ST_MbAnaCfg;   // Aufbereitung Raumtemperatur
+    stSigHumidity : PAMB.ST_MbAnaCfg;   // Aufbereitung relative Feuchte
 END_VAR
 VAR_OUTPUT
     rRoomTemp       : REAL;               // Raumtemperatur in Grad C
@@ -53,6 +57,9 @@ VAR_OUTPUT
     eOpModeActual   : E_BelimoRoomOpMode; // Betriebsart im Geraet
     rShiftActual    : REAL;               // Sollwertverschiebung im Geraet in K
     stConfigActual  : ST_BelimoRoomUnitCfg;
+    xLimRoomTemp    : BOOL;   // Grenzwert verletzt: Raumtemperatur
+    xLimHumidity    : BOOL;   // Grenzwert verletzt: relative Feuchte
+    xOverrideActive : BOOL;   // mindestens ein Signal auf Softwarehand
 END_VAR
 VAR
     fbMeas   : PAMB.FB_MbValue;
@@ -81,6 +88,10 @@ VAR
     uiWarn   : UINT;
     uiWin    : UINT;
     xWr      : BOOL;
+    fbSigRoomTemp : PAMB.FB_MbAnaSignal;
+    fbSigHumidity : PAMB.FB_MbAnaSignal;
+    rRawRoomTemp  : REAL;   // Raumtemperatur vor der Aufbereitung
+    rRawHumidity  : REAL;   // relative Feuchte vor der Aufbereitung
 END_VAR
 
 // Konfigurationsliste: Index, Registernummer, Sollwert. Geschrieben wird nur auf Flanke xWriteConfig
@@ -151,8 +162,8 @@ fbMeas(
 
 // Rohwerte uebernehmen und skalieren
 IF fbMeas.udiOkCount > 0 THEN
-    rRoomTemp     := INT_TO_REAL(WORD_TO_INT(awMeas[1])) * 0.01;
-    rHumidity     := RegToPct(awMeas[3]);
+    rRawRoomTemp     := INT_TO_REAL(WORD_TO_INT(awMeas[1])) * 0.01;
+    rRawHumidity     := RegToPct(awMeas[3]);
     uiCo2         := WORD_TO_UINT(awMeas[4]);
     rDewPoint     := INT_TO_REAL(WORD_TO_INT(awMeas[5])) * 0.01;
     uiAirQuality  := WORD_TO_UINT(awMeas[7]);
@@ -305,6 +316,22 @@ fbWrWin(
     eDataType := PAMB.E_MbDataType.UINT_,
     eMode     := PAMB.E_MbMode.WRITE_ON_CHANGE,
     xExecute  := xRewrite);
+
+// Messwerte aufbereiten (Vorgabe: unveraendert)
+fbSigRoomTemp(
+    rIn         := rRawRoomTemp,
+    xValid      := xOnline AND awMeas[1] <> 16#FFFF,
+    stCfg       := stSigRoomTemp,
+    rOut        => rRoomTemp,
+    xLimitAlarm => xLimRoomTemp);
+fbSigHumidity(
+    rIn         := rRawHumidity,
+    xValid      := xOnline AND awMeas[3] <> 16#FFFF,
+    stCfg       := stSigHumidity,
+    rOut        => rHumidity,
+    xLimitAlarm => xLimHumidity);
+xOverrideActive := fbSigRoomTemp.xManualActive
+                   OR fbSigHumidity.xManualActive;
 
 // Sammelfehler: Kommunikationsfehler dieses Bausteins ergaenzen
 xError := xError OR (xEnable AND (fbMeas.xError OR fbSetRd.xError OR fbModeRd.xError

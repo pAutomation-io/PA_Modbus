@@ -18,6 +18,7 @@ R153 Low-Byte Kanal in Automatik, High-Byte Wert im Handbetrieb, R170 Taster ged
 Ein Kanal wechselt durch langen Tastendruck (R10170) zwischen Automatik und Hand.
 Ueber axSetAuto (Flanke) setzt die Steuerung Kanaele per R152 wieder auf Automatik.
 Das Aenderungsflag R150 wird bewusst nicht gelesen (Lesen loescht es).
+Kanaele lassen sich in der Steuerung ueber astDo aufbereiten (Negation, Verzoegerung, Softwarehand).
 
 ------Revisionsanzeiger------
 
@@ -25,6 +26,7 @@ Version			Datum			Verantwortlicher								Bemerkung
 ******************************************************************************************************************************************************************
 
 1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+1.1.0			27.12.2026		Jens Pasch (pAutomation.io)						Signalaufbereitung ergaenzt (ab PA_Modbus 1.1.0.0)
 
 ####################################################################################################################*)
 VAR_INPUT
@@ -32,6 +34,7 @@ VAR_INPUT
     xRewrite  : BOOL;                       // Flanke: Ausgaenge erneut senden
     axSetAuto : ARRAY[1..4] OF BOOL;        // Flanke: Kanal zurueck auf Automatik
     stConfig  : ST_Romod4DORCfg;            // schreiben mit Flanke xWriteConfig
+    astDo : ARRAY[1..4] OF PAMB.ST_MbBinCfg;   // Aufbereitung je DO: Negation, Verzoegerung, Softwarehand
 END_VAR
 VAR_OUTPUT
     axDOState      : ARRAY[1..4] OF BOOL;   // Istzustand (Bus oder Hand)
@@ -40,6 +43,7 @@ VAR_OUTPUT
     axButtonPressed: ARRAY[1..4] OF BOOL;   // Taster momentan gedrueckt
     xManualActive  : BOOL;                  // mindestens ein Kanal im Handbetrieb
     stConfigActual : ST_Romod4DORCfg;       // im Modul gelesene Konfiguration
+    xOverrideActive : BOOL;   // mindestens ein Kanal auf Softwarehand
 END_VAR
 VAR
     fbCmd     : PAMB.FB_MbValue;
@@ -58,6 +62,8 @@ VAR
     xSetAutoExec : BOOL;
     xSetAutoPrev : BOOL;
     i         : INT;
+    afbSigDo : ARRAY[1..4] OF PAMB.FB_MbBinSignal;
+    axDoOut  : ARRAY[1..4] OF BOOL;   // aufbereitete Ausgaenge
 END_VAR
 
 // Geraeteparameter fuer die Basis (erwarteter Modultyp)
@@ -89,8 +95,18 @@ stConfigActual.wLedMaskGreen  := UINT_TO_WORD(CfgAct(10));
 stConfigActual.wLedColorRed   := UINT_TO_WORD(CfgAct(11));
 stConfigActual.wLedColorGreen := UINT_TO_WORD(CfgAct(12));
 
+// Ausgaenge aufbereiten (Vorgabe: unveraendert)
+xOverrideActive := FALSE;
+FOR i := 1 TO 4 DO
+    afbSigDo[i](
+        xIn   := axDO[i],
+        stCfg := astDo[i],
+        xOut  => axDoOut[i]);
+    xOverrideActive := xOverrideActive OR afbSigDo[i].xManualActive;
+END_FOR
+
 // Ausgaenge in ein Wort packen und R121 bei Aenderung schreiben
-wCmd := BitsToWord(pBits := ADR(axDO[1]), uiCount := 4);
+wCmd := BitsToWord(pBits := ADR(axDoOut[1]), uiCount := 4);
 fbCmd(
     itfMaster := itfMaster,
     xEnable   := xEnable,

@@ -15,6 +15,7 @@ Beschreibung:
 romod 8DO (5008) und 8DO-R (5508): 8 Digitalausgaenge mit Handschaltern.
 R121 Ansteuerung DO (schreiben bei Aenderung), R111 Istzustand DO, R153 Schalterstellungen.
 Hinweis: Steht ein Handschalter nicht auf AUTO, folgt der Ausgang dem Schalter (axDOState zeigt das).
+Kanaele lassen sich in der Steuerung ueber astDo aufbereiten (Negation, Verzoegerung, Softwarehand).
 
 ------Revisionsanzeiger------
 
@@ -22,12 +23,14 @@ Version			Datum			Verantwortlicher								Bemerkung
 ******************************************************************************************************************************************************************
 
 1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+1.1.0			27.12.2026		Jens Pasch (pAutomation.io)						Signalaufbereitung ergaenzt (ab PA_Modbus 1.1.0.0)
 
 ####################################################################################################################*)
 VAR_INPUT
     axDO      : ARRAY[1..8] OF BOOL;        // Sollzustand DO 1..8
     xRewrite  : BOOL;                       // Flanke: Ausgaenge erneut senden
     stConfig  : ST_Romod8DOCfg;             // schreiben mit Flanke xWriteConfig
+    astDo : ARRAY[1..8] OF PAMB.ST_MbBinCfg;   // Aufbereitung je DO: Negation, Verzoegerung, Softwarehand
 END_VAR
 VAR_OUTPUT
     axDOState     : ARRAY[1..8] OF BOOL;    // Istzustand (Bus oder Handschalter)
@@ -35,6 +38,7 @@ VAR_OUTPUT
     axSwitchManOn : ARRAY[1..8] OF BOOL;    // Schalter auf Hand EIN
     xManualActive : BOOL;                   // mindestens ein Schalter nicht auf AUTO
     stConfigActual: ST_Romod8DOCfg;         // im Modul gelesene Konfiguration
+    xOverrideActive : BOOL;   // mindestens ein Kanal auf Softwarehand
 END_VAR
 VAR
     fbCmd    : PAMB.FB_MbValue;
@@ -43,6 +47,9 @@ VAR
     wCmd     : WORD;
     wState   : WORD;
     wSwitch  : WORD;
+    afbSigDo : ARRAY[1..8] OF PAMB.FB_MbBinSignal;
+    axDoOut  : ARRAY[1..8] OF BOOL;   // aufbereitete Ausgaenge
+    i        : INT;
 END_VAR
 
 // Geraeteparameter fuer die Basis (zulaessig: 8DO und 8DO-R)
@@ -68,8 +75,18 @@ stConfigActual.wLedMaskGreen  := UINT_TO_WORD(CfgAct(7));
 stConfigActual.wLedColorRed   := UINT_TO_WORD(CfgAct(8));
 stConfigActual.wLedColorGreen := UINT_TO_WORD(CfgAct(9));
 
+// Ausgaenge aufbereiten (Vorgabe: unveraendert)
+xOverrideActive := FALSE;
+FOR i := 1 TO 8 DO
+    afbSigDo[i](
+        xIn   := axDO[i],
+        stCfg := astDo[i],
+        xOut  => axDoOut[i]);
+    xOverrideActive := xOverrideActive OR afbSigDo[i].xManualActive;
+END_FOR
+
 // Ausgaenge in ein Wort packen und R121 bei Aenderung schreiben
-wCmd := BitsToWord(pBits := ADR(axDO[1]), uiCount := 8);
+wCmd := BitsToWord(pBits := ADR(axDoOut[1]), uiCount := 8);
 fbCmd(
     itfMaster := itfMaster,
     xEnable   := xEnable,

@@ -24,6 +24,8 @@ Gilt fuer:
          0x0005..0x0007 VOC-Empfindlichkeit, 0x0008 LCD-Beleuchtung (ROOM), 0x0009 Einheitensystem,
          0x0010 Feinstaub-Partikelgroesse PM2,5 / PM10 (ROOM)
 Messgroessen, die die jeweilige Variante nicht hat (z. B. VOC beim RCO2), liefern 0 oder einen festen Wert.
+Messwerte lassen sich ueber stSig... aufbereiten (Kennlinie, Offset, Grenzwert, Filter, Softwarehand).
+Die im Geraet gefilterten Werte (...1s, ...10s, ...32s) bleiben unveraendert.
 
 ------Revisionsanzeiger------
 
@@ -31,6 +33,7 @@ Version			Datum			Verantwortlicher								Bemerkung
 ******************************************************************************************************************************************************************
 
 1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+1.1.0			27.12.2026		Jens Pasch (pAutomation.io)						Signalaufbereitung ergaenzt (ab PA_Modbus 1.1.0.0)
 
 ####################################################################################################################*)
 VAR_INPUT
@@ -56,6 +59,12 @@ VAR_INPUT
     ePm10           : E_SsSwitch := E_SsSwitch.KEEP;     // 0x0010 (ROOM, PS): OFF = PM2,5, ON = PM10
     xAutozeroCo2    : BOOL;                              // Flanke: Autozero CO2 (0x0001)
     xAutozeroVoc    : BOOL;                              // Flanke: Autozero VOC (0x0002)
+    stSigCo2         : PAMB.ST_MbAnaCfg;   // Aufbereitung CO2
+    stSigVoc         : PAMB.ST_MbAnaCfg;   // Aufbereitung VOC
+    stSigTemp        : PAMB.ST_MbAnaCfg;   // Aufbereitung Temperatur
+    stSigHumidity    : PAMB.ST_MbAnaCfg;   // Aufbereitung relative Feuchte
+    stSigAirPressure : PAMB.ST_MbAnaCfg;   // Aufbereitung Luftdruck
+    stSigPm          : PAMB.ST_MbAnaCfg;   // Aufbereitung Feinstaub
 END_VAR
 VAR_OUTPUT
     rCo2          : REAL;   // CO2, Abtastung 4 s [ppm]
@@ -74,6 +83,13 @@ VAR_OUTPUT
     rPm           : REAL;   // Feinstaub, Abtastung 4 s [ug/m3] (ROOM, PS)
     rPm32s        : REAL;   // Feinstaub, Filter 32 s [ug/m3]
     aiRaw         : ARRAY[1..15] OF INT;   // Rohwerte 3x0001..3x0015
+    xLimCo2         : BOOL;   // Grenzwert verletzt: CO2
+    xLimVoc         : BOOL;   // Grenzwert verletzt: VOC
+    xLimTemp        : BOOL;   // Grenzwert verletzt: Temperatur
+    xLimHumidity    : BOOL;   // Grenzwert verletzt: relative Feuchte
+    xLimAirPressure : BOOL;   // Grenzwert verletzt: Luftdruck
+    xLimPm          : BOOL;   // Grenzwert verletzt: Feinstaub
+    xOverrideActive : BOOL;   // mindestens ein Signal auf Softwarehand
 END_VAR
 VAR
     fbIr      : PAMB.FB_MbValue;   // 3x0001..3x0008
@@ -105,6 +121,12 @@ VAR
     xVocSensOk: BOOL;
     uiVocSensLast : UINT;
     i         : INT;
+    fbSigCo2         : PAMB.FB_MbAnaSignal;
+    fbSigVoc         : PAMB.FB_MbAnaSignal;
+    fbSigTemp        : PAMB.FB_MbAnaSignal;
+    fbSigHumidity    : PAMB.FB_MbAnaSignal;
+    fbSigAirPressure : PAMB.FB_MbAnaSignal;
+    fbSigPm          : PAMB.FB_MbAnaSignal;
 END_VAR
 // Anschluesse an die Basis uebergeben und Basis aufrufen (Neusenden bei Wiederkehr, Fehlersammlung)
 CopyIn(xEnable := xEnable, iAddrOffset := iAddrOffset, tResend := tResend);
@@ -205,5 +227,51 @@ Track(fbPm10);
 Track(fbAzCo2);
 Track(fbAzVoc);
 SetOnline(fbIr);
+
+// Messwerte aufbereiten (Vorgabe: unveraendert)
+fbSigCo2(
+    rIn         := rCo2,
+    xValid      := xBaseOnline,
+    stCfg       := stSigCo2,
+    rOut        => rCo2,
+    xLimitAlarm => xLimCo2);
+fbSigVoc(
+    rIn         := rVoc,
+    xValid      := xBaseOnline,
+    stCfg       := stSigVoc,
+    rOut        => rVoc,
+    xLimitAlarm => xLimVoc);
+fbSigTemp(
+    rIn         := rTemp,
+    xValid      := xBaseOnline,
+    stCfg       := stSigTemp,
+    rOut        => rTemp,
+    xLimitAlarm => xLimTemp);
+fbSigHumidity(
+    rIn         := rHumidity,
+    xValid      := xBaseOnline,
+    stCfg       := stSigHumidity,
+    rOut        => rHumidity,
+    xLimitAlarm => xLimHumidity);
+fbSigAirPressure(
+    rIn         := rAirPressure,
+    xValid      := xBaseOnline,
+    stCfg       := stSigAirPressure,
+    rOut        => rAirPressure,
+    xLimitAlarm => xLimAirPressure);
+fbSigPm(
+    rIn         := rPm,
+    xValid      := xBaseOnline,
+    stCfg       := stSigPm,
+    rOut        => rPm,
+    xLimitAlarm => xLimPm);
+xOverrideActive := fbSigCo2.xManualActive
+                   OR fbSigVoc.xManualActive
+                   OR fbSigTemp.xManualActive
+                   OR fbSigHumidity.xManualActive
+                   OR fbSigAirPressure.xManualActive
+                   OR fbSigPm.xManualActive;
+
+// Status auf die Ausgaenge legen
 xOnline := xBaseOnline; xError := xBaseError; eError := eBaseError;
 END_FUNCTION_BLOCK

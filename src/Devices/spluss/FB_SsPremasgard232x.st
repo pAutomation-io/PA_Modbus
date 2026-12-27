@@ -16,6 +16,8 @@ PREMASGARD 2327-Modbus / 2328-Modbus (-T3, LCD) (Druck- und Differenzdruckmessum
 2327 = +-7000 Pa, 2328 = +-500 Pa. Nach S+S-Anleitung 35800 (232x-Modbus-T3).
   FC 04  3x0001..3x0003  Differenzdruck ohne Filter / 1 s / 10 s (Signed 16 Bit, Aufloesung je Messbereich)
   FC 05  0x0001 Autozero, 0x0002 Einheitensystem 0 = SI (Pa), 1 = imperial (inWC)
+Messwerte lassen sich ueber stSig... aufbereiten (Kennlinie, Offset, Grenzwert, Filter, Softwarehand).
+Die im Geraet gefilterten Werte (...1s, ...10s, ...32s) bleiben unveraendert.
 
 ------Revisionsanzeiger------
 
@@ -23,6 +25,7 @@ Version			Datum			Verantwortlicher								Bemerkung
 ******************************************************************************************************************************************************************
 
 1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+1.1.0			27.12.2026		Jens Pasch (pAutomation.io)						Signalaufbereitung ergaenzt (ab PA_Modbus 1.1.0.0)
 
 ####################################################################################################################*)
 VAR_INPUT
@@ -42,12 +45,15 @@ VAR_INPUT
     eRange    : E_SsDpRange := E_SsDpRange.PA_500;   // 2328 = PA_500, 2327 = PA_7000
     eUnits    : E_SsSwitch := E_SsSwitch.OFF;        // OFF = SI (Default), ON = imperial, KEEP = nicht schreiben
     xAutozero : BOOL;                                // Flanke: Nullpunktabgleich (Schlaeuche vorher abziehen!)
+    stSigDp : PAMB.ST_MbAnaCfg;   // Aufbereitung Differenzdruck
 END_VAR
 VAR_OUTPUT
     rDp    : REAL;   // Differenzdruck ohne Filterung [Pa | inWC]
     rDp1s  : REAL;   // Differenzdruck, Filter 1 s
     rDp10s : REAL;   // Differenzdruck, Filter 10 s
     aiRaw  : ARRAY[1..3] OF INT;
+    xLimDp          : BOOL;   // Grenzwert verletzt: Differenzdruck
+    xOverrideActive : BOOL;   // mindestens ein Signal auf Softwarehand
 END_VAR
 VAR
     fbIr    : PAMB.FB_MbValue;
@@ -55,6 +61,7 @@ VAR
     trUnits : FB_SsTrigger;
     fbAz    : PAMB.FB_MbValue;
     xUnits  : BOOL;
+    fbSigDp : PAMB.FB_MbAnaSignal;
 END_VAR
 // Anschluesse an die Basis uebergeben und Basis aufrufen (Neusenden bei Wiederkehr, Fehlersammlung)
 CopyIn(xEnable := xEnable, iAddrOffset := iAddrOffset, tResend := tResend);
@@ -86,5 +93,16 @@ rDp10s := FC_SsDpScale(aiRaw[3], eRange, xUnits);
 Track(fbUnits);
 Track(fbAz);
 SetOnline(fbIr);
+
+// Messwerte aufbereiten (Vorgabe: unveraendert)
+fbSigDp(
+    rIn         := rDp,
+    xValid      := xBaseOnline,
+    stCfg       := stSigDp,
+    rOut        => rDp,
+    xLimitAlarm => xLimDp);
+xOverrideActive := fbSigDp.xManualActive;
+
+// Status auf die Ausgaenge legen
 xOnline := xBaseOnline; xError := xBaseError; eError := eBaseError;
 END_FUNCTION_BLOCK

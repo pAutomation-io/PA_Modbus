@@ -37,3 +37,7 @@ Quelle der Registerbelegung: Grundfos-Funktionsprofil „Modbus for Grundfos pum
 - Ein/Aus hat Vorrang vor der Betriebsart: Min/Max wirken nur mit `xOn := TRUE`.
 
 Beispiel: [`Beispiele/PRG_Bsp_GrundfosMagna3.st`](Beispiele/PRG_Bsp_GrundfosMagna3.st) (MAGNA3 mit CIM 500 an Modbus TCP).
+
+## Signalaufbereitung
+
+Sollwert (`stSigSetpoint`) und Messwerte (`stSigHead`, `stSigFlow`, `stSigLiquidTemp` …) lassen sich aufbereiten. Einstellungen und Hinweise: [Signal/README](../../Signal/README.md). Ohne Einstellung bleiben alle Werte unverändert. Braucht PA_Modbus 1.1.0.0.

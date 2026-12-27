@@ -21,6 +21,7 @@ Register 105 Bitbelegung: 0 keine Kommunikation zum Antrieb, 1 Getriebeausrastun
 6 Durchfluss > V'nom, 7 Messfehler Durchfluss, 9 Temperaturfuehler Ventilkoerper,
 10 Kommunikation Sensor, 11 Frostwarnung, 12 Glykol erkannt, 15 Bus-Watchdog ausgeloest.
 Als Stoerung (xFaultActive) gelten die Bits 0, 2, 7, 9, 10 und 15.
+Sollwert und Messwerte lassen sich ueber stSig... aufbereiten (Kennlinie, Offset, Grenzwert, Filter, Softwarehand).
 
 ------Revisionsanzeiger------
 
@@ -28,12 +29,15 @@ Version			Datum			Verantwortlicher								Bemerkung
 ******************************************************************************************************************************************************************
 
 1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+1.1.0			27.12.2026		Jens Pasch (pAutomation.io)						Signalaufbereitung ergaenzt (ab PA_Modbus 1.1.0.0)
 
 ####################################################################################################################*)
 VAR_INPUT
     eOverride : E_BelimoValveOverride := E_BelimoValveOverride.NONE;
     eCommand  : E_BelimoValveCommand := E_BelimoValveCommand.NONE;
     stConfig  : ST_BelimoEpivV4Cfg;       // schreiben mit Flanke xWriteConfig
+    stSigFlow        : PAMB.ST_MbAnaCfg;   // Aufbereitung Durchfluss (gewaehlte Einheit)
+    stSigTemperature : PAMB.ST_MbAnaCfg;   // Aufbereitung Temperatur Ventilkoerper
 END_VAR
 VAR_OUTPUT
     rRelPosition    : REAL;               // Stellung 0..100 % (Register 5)
@@ -52,6 +56,8 @@ VAR_OUTPUT
     rNomFlowLs      : REAL;               // V'nom in l/s (Register 111)
     rNomFlow        : REAL;               // V'nom, gewaehlte Einheit (Register 113/114)
     stConfigActual  : ST_BelimoEpivV4Cfg;
+    xLimFlow        : BOOL;   // Grenzwert verletzt: Durchfluss (gewaehlte Einheit)
+    xLimTemperature : BOOL;   // Grenzwert verletzt: Temperatur Ventilkoerper
 END_VAR
 VAR
     fbOp  : PAMB.FB_MbValue;
@@ -60,6 +66,10 @@ VAR
     awVol : ARRAY[60..65] OF WORD;        // Register 60..65
     fbNom : PAMB.FB_MbValue;
     awNom : ARRAY[111..114] OF WORD;      // Register 111..114
+    fbSigFlow        : PAMB.FB_MbAnaSignal;
+    fbSigTemperature : PAMB.FB_MbAnaSignal;
+    rRawFlow         : REAL;   // Durchfluss (gewaehlte Einheit) vor der Aufbereitung
+    rRawTemperature  : REAL;   // Temperatur Ventilkoerper vor der Aufbereitung
 END_VAR
 
 // Geraeteparameter fuer die Basis (Typpruefung, Befehl, Stoermaske, Zwangssteuerung)
@@ -114,12 +124,12 @@ IF fbOp.udiOkCount > 0 THEN
     rAbsPosition    := RegU16(awOp[6], 0.01);
     rRelFlow        := RegToPct(awOp[7]);
     rAbsFlowLs      := RegU16(awOp[8], 0.01);
-    rAbsFlow        := Reg32U(awOp[10], awOp[11], 0.001);
+    rRawFlow        := Reg32U(awOp[10], awOp[11], 0.001);
     rAnalogSetpoint := RegToPct(awOp[12]);
     uiSensor1       := WORD_TO_UINT(awOp[13]);
     rSetpointFlowLs := RegU16(awOp[16], 0.01);
     rSetpointFlow   := Reg32U(awOp[18], awOp[19], 0.001);
-    rTemperature    := RegS16(awOp[22], 0.01);
+    rRawTemperature    := RegS16(awOp[22], 0.01);
     rGlycol         := RegU16(awOp[26], 0.01);
 END_IF
 
@@ -156,6 +166,23 @@ IF fbNom.udiOkCount > 0 THEN
     rNomFlowLs := RegU16(awNom[111], 0.01);
     rNomFlow   := Reg32U(awNom[113], awNom[114], 0.001);
 END_IF
+
+// Messwerte aufbereiten (Vorgabe: unveraendert)
+fbSigFlow(
+    rIn         := rRawFlow,
+    xValid      := xOnline,
+    stCfg       := stSigFlow,
+    rOut        => rAbsFlow,
+    xLimitAlarm => xLimFlow);
+fbSigTemperature(
+    rIn         := rRawTemperature,
+    xValid      := xOnline AND awOp[22] <> 16#FFFF,
+    stCfg       := stSigTemperature,
+    rOut        => rTemperature,
+    xLimitAlarm => xLimTemperature);
+xOverrideActive := xOverrideActive
+                   OR fbSigFlow.xManualActive
+                   OR fbSigTemperature.xManualActive;
 
 // Sammelfehler: Kommunikationsfehler dieses Bausteins ergaenzen
 xError := xError OR (xEnable AND (fbOp.xError OR fbVol.xError OR fbNom.xError));

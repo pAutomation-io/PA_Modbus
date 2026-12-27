@@ -80,3 +80,7 @@ Im Ordner [Beispiele](Beispiele) liegt zu jedem Gerätebaustein ein Beispielprog
 - Übrige THERMASGARD/HYGRASGARD/AERASGARD/PREMASGARD: Adresse und Busparameter per DIP-Schalter, siehe jeweilige Anleitung.
 - LCD-SHD: 9600 Baud 8N1, Einstellung im Displaymenü.
 - RYMASKON 500/700: 9600 Baud 8N1, Register 300..303.
+
+## Signalaufbereitung
+
+Die ungefilterten Messwerte haben je einen Eingang `stSig...`. Die im Gerät gefilterten Werte bleiben unverändert. Einstellungen und Hinweise: [Signal/README](../../Signal/README.md). Ohne Einstellung bleiben alle Werte unverändert. Braucht PA_Modbus 1.1.0.0.

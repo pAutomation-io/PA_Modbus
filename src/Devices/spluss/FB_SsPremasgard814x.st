@@ -20,6 +20,8 @@ PREMASGARD 8147-Modbus / 8148-Modbus (LCD) (Kanalfuehler Feuchte, Temperatur, Di
          3x0016 Luftdichte (0,001 kg/m3 | 0,1 lb/ft3)
   FC 05  0x0001 Autozero, 0x0002 Einheitensystem
   FC 06/16 4x0023 k-Faktor, 4x0024 Funktionstyp, 4x0025 Autozero-Zeit, 4x0026 Hoehe ueber NN (fluechtig)
+Messwerte lassen sich ueber stSig... aufbereiten (Kennlinie, Offset, Grenzwert, Filter, Softwarehand).
+Die im Geraet gefilterten Werte (...1s, ...10s, ...32s) bleiben unveraendert.
 
 ------Revisionsanzeiger------
 
@@ -27,6 +29,7 @@ Version			Datum			Verantwortlicher								Bemerkung
 ******************************************************************************************************************************************************************
 
 1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+1.1.0			27.12.2026		Jens Pasch (pAutomation.io)						Signalaufbereitung ergaenzt (ab PA_Modbus 1.1.0.0)
 
 ####################################################################################################################*)
 VAR_INPUT
@@ -51,6 +54,9 @@ VAR_INPUT
     uiFunctionType: UINT := 1;                           // 1..3 (4x0024)
     uiAutozeroTime: UINT := 15;                          // 15..1440 min (4x0025)
     iAltitude     : INT := 0;                            // -500..5000 m (4x0026)
+    stSigDp       : PAMB.ST_MbAnaCfg;   // Aufbereitung Differenzdruck
+    stSigTemp     : PAMB.ST_MbAnaCfg;   // Aufbereitung Temperatur
+    stSigHumidity : PAMB.ST_MbAnaCfg;   // Aufbereitung relative Feuchte
 END_VAR
 VAR_OUTPUT
     rDp          : REAL;    // Differenzdruck ohne Filterung [Pa | inWC]
@@ -67,6 +73,10 @@ VAR_OUTPUT
     rEnthalpy    : REAL;
     rAirDensity  : REAL;    // Luftdichte [kg/m3 | lb/ft3]
     aiRaw        : ARRAY[1..16] OF INT;   // Rohwerte 3x0001..3x0016
+    xLimDp          : BOOL;   // Grenzwert verletzt: Differenzdruck
+    xLimTemp        : BOOL;   // Grenzwert verletzt: Temperatur
+    xLimHumidity    : BOOL;   // Grenzwert verletzt: relative Feuchte
+    xOverrideActive : BOOL;   // mindestens ein Signal auf Softwarehand
 END_VAR
 VAR
     fbIr     : PAMB.FB_MbValue;
@@ -77,6 +87,9 @@ VAR
     trFlow   : FB_SsTrigger;
     aiFlow   : ARRAY[1..4] OF INT;
     xUnits   : BOOL;
+    fbSigDp       : PAMB.FB_MbAnaSignal;
+    fbSigTemp     : PAMB.FB_MbAnaSignal;
+    fbSigHumidity : PAMB.FB_MbAnaSignal;
 END_VAR
 // Anschluesse an die Basis uebergeben und Basis aufrufen (Neusenden bei Wiederkehr, Fehlersammlung)
 CopyIn(xEnable := xEnable, iAddrOffset := iAddrOffset, tResend := tResend);
@@ -133,5 +146,30 @@ Track(fbUnits);
 Track(fbAz);
 Track(fbFlow);
 SetOnline(fbIr);
+
+// Messwerte aufbereiten (Vorgabe: unveraendert)
+fbSigDp(
+    rIn         := rDp,
+    xValid      := xBaseOnline,
+    stCfg       := stSigDp,
+    rOut        => rDp,
+    xLimitAlarm => xLimDp);
+fbSigTemp(
+    rIn         := rTemp,
+    xValid      := xBaseOnline,
+    stCfg       := stSigTemp,
+    rOut        => rTemp,
+    xLimitAlarm => xLimTemp);
+fbSigHumidity(
+    rIn         := rHumidity,
+    xValid      := xBaseOnline,
+    stCfg       := stSigHumidity,
+    rOut        => rHumidity,
+    xLimitAlarm => xLimHumidity);
+xOverrideActive := fbSigDp.xManualActive
+                   OR fbSigTemp.xManualActive
+                   OR fbSigHumidity.xManualActive;
+
+// Status auf die Ausgaenge legen
 xOnline := xBaseOnline; xError := xBaseError; eError := eBaseError;
 END_FUNCTION_BLOCK

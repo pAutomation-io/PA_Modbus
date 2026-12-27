@@ -21,6 +21,7 @@ Die Ableitung setzt vor SUPER^(): uiOvrValue, uiCmdValue, xHasCommand, wFaultMas
 xCheckType, xSvcFrom100. Nach dem eigenen Lesen traegt sie wTypeRaw und xTypeRead ein.
 Bus-Watchdog: Sollwert oder Zwangssteuerung muessen innerhalb Register 110 erneut geschrieben
 werden. Dafuer tRefresh kleiner als den Watchdog setzen.
+Der Sollwert laesst sich ueber stSigSetpoint aufbereiten (Kennlinie, Offset, Grenzwert, Filter, Softwarehand).
 
 ------Revisionsanzeiger------
 
@@ -28,6 +29,7 @@ Version			Datum			Verantwortlicher								Bemerkung
 ******************************************************************************************************************************************************************
 
 1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+1.1.0			27.12.2026		Jens Pasch (pAutomation.io)						Signalaufbereitung ergaenzt (ab PA_Modbus 1.1.0.0)
 
 ####################################################################################################################*)
 VAR_INPUT
@@ -35,10 +37,14 @@ VAR_INPUT
     xCommand  : BOOL;                   // Flanke: Befehl (eCommand der Ableitung) senden
     xRewrite  : BOOL;                   // Flanke: Sollwert und Zwangssteuerung erneut senden
     tRefresh  : TIME := T#0S;           // zyklisch neu schreiben (Bus-Watchdog), 0 = nur bei Aenderung
+    stSigSetpoint : PAMB.ST_MbAnaCfg;   // Aufbereitung des Sollwerts
 END_VAR
 VAR_OUTPUT
     wMalfunction : WORD;                // Register 105 roh, Bitbelegung je Geraet (siehe Ableitung)
     xFaultActive : BOOL;                // ein Bit aus wFaultMask ist gesetzt
+    rSetpointOut    : REAL;   // aufbereiteter Sollwert, geht an das Geraet
+    xLimSetpoint    : BOOL;   // Grenzwert verletzt: Sollwert
+    xOverrideActive : BOOL;   // mindestens ein Signal auf Softwarehand
 END_VAR
 VAR
     eTypeA      : E_BelimoActuatorType := E_BelimoActuatorType.VAV_EPIV;
@@ -57,6 +63,7 @@ VAR
     uiSetReg    : UINT;
     tonRefresh  : TON;
     xRefresh    : BOOL;
+    fbSigSetpoint : PAMB.FB_MbAnaSignal;
 END_VAR
 
 // Typpruefung ueber Register 4 (bis zum ersten Lesen gilt der Typ als passend)
@@ -71,8 +78,17 @@ SUPER^();
 tonRefresh(IN := tRefresh > T#0S AND NOT tonRefresh.Q, PT := tRefresh);
 xRefresh := tonRefresh.Q;
 
+// Sollwert aufbereiten (Vorgabe: unveraendert)
+fbSigSetpoint(
+    rIn         := rSetpoint,
+    xValid      := TRUE,
+    stCfg       := stSigSetpoint,
+    rOut        => rSetpointOut,
+    xLimitAlarm => xLimSetpoint);
+xOverrideActive := fbSigSetpoint.xManualActive;
+
 // Sollwert 0..100 % in Registerwert 0..10000
-uiSetReg := PctToReg(rSetpoint);
+uiSetReg := PctToReg(rSetpointOut);
 
 // Sollwert Register 1 schreiben (bei Aenderung)
 fbSet(

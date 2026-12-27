@@ -25,6 +25,7 @@ Werkseinstellung: Adresse 1, 9600 Baud, keine Paritaet, 1 Stoppbit.
          132 Override Licht, 133 Override Displaysperre, 136 Override Relais, 164 Override Thermostatbetrieb,
          143 Aussenlufttemperatur vom Bus (0,1, wenn 142 = 1), 412 / 413 Sonnenschutz Hoehe / Lamelle (0..1000)
 Alle Schreibgruppen sind standardmaessig aus, damit die Bedienung am Geraet erhalten bleibt.
+Messwerte lassen sich ueber stSig... aufbereiten (Kennlinie, Offset, Grenzwert, Filter, Softwarehand).
 
 ------Revisionsanzeiger------
 
@@ -32,6 +33,7 @@ Version			Datum			Verantwortlicher								Bemerkung
 ******************************************************************************************************************************************************************
 
 1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+1.1.0			27.12.2026		Jens Pasch (pAutomation.io)						Signalaufbereitung ergaenzt (ab PA_Modbus 1.1.0.0)
 
 ####################################################################################################################*)
 VAR_INPUT
@@ -67,6 +69,10 @@ VAR_INPUT
     xWriteSunshade    : BOOL;           // Sonnenschutz schreiben (115 = 2)
     rSunshadeLevel    : REAL;           // 412: 0..100 %
     rSunshadeTilt     : REAL;           // 413: 0..100 %
+    stSigTempInternal : PAMB.ST_MbAnaCfg;   // Aufbereitung interner Fuehler
+    stSigTempRi1      : PAMB.ST_MbAnaCfg;   // Aufbereitung Fuehler RI1
+    stSigTempRi2      : PAMB.ST_MbAnaCfg;   // Aufbereitung Fuehler RI2
+    stSigHumidity     : PAMB.ST_MbAnaCfg;   // Aufbereitung relative Feuchte
 END_VAR
 VAR_OUTPUT
     rTempInternal     : REAL;   // Temperatur interner Sensor
@@ -82,6 +88,11 @@ VAR_OUTPUT
     rTempOutdoor      : REAL;   // Aussentemperatur
     uiFirmware        : UINT;
     xDi1, xRelay, xHoliday, xLight, xAircon, xCleaning, xDisplayLocked, xBoost, xEco, xFrost, xDi2, xDi3 : BOOL;
+    xLimTempInternal : BOOL;   // Grenzwert verletzt: interner Fuehler
+    xLimTempRi1      : BOOL;   // Grenzwert verletzt: Fuehler RI1
+    xLimTempRi2      : BOOL;   // Grenzwert verletzt: Fuehler RI2
+    xLimHumidity     : BOOL;   // Grenzwert verletzt: relative Feuchte
+    xOverrideActive  : BOOL;   // mindestens ein Signal auf Softwarehand
 END_VAR
 VAR
     fbIrA    : PAMB.FB_MbValue;    // 100..106
@@ -99,6 +110,10 @@ VAR
     fbOut    : PAMB.FB_MbValue;    trOut  : FB_SsTrigger;    iOut   : INT;
     fbSun    : PAMB.FB_MbValue;    trSun  : FB_SsTrigger;    auiSun : ARRAY[0..1] OF UINT;
     i        : INT;
+    fbSigTempInternal : PAMB.FB_MbAnaSignal;
+    fbSigTempRi1      : PAMB.FB_MbAnaSignal;
+    fbSigTempRi2      : PAMB.FB_MbAnaSignal;
+    fbSigHumidity     : PAMB.FB_MbAnaSignal;
 END_VAR
 // Registerzaehlung dieses Geraets (Offsets ab 0 laut S+S-Registertabelle)
 uiRegBase := 0;
@@ -206,5 +221,37 @@ Track(fbOvr3);
 Track(fbOut);
 Track(fbSun);
 SetOnline(fbIrA);
+
+// Messwerte aufbereiten (Vorgabe: unveraendert)
+fbSigTempInternal(
+    rIn         := rTempInternal,
+    xValid      := xBaseOnline,
+    stCfg       := stSigTempInternal,
+    rOut        => rTempInternal,
+    xLimitAlarm => xLimTempInternal);
+fbSigTempRi1(
+    rIn         := rTempRi1,
+    xValid      := xBaseOnline,
+    stCfg       := stSigTempRi1,
+    rOut        => rTempRi1,
+    xLimitAlarm => xLimTempRi1);
+fbSigTempRi2(
+    rIn         := rTempRi2,
+    xValid      := xBaseOnline,
+    stCfg       := stSigTempRi2,
+    rOut        => rTempRi2,
+    xLimitAlarm => xLimTempRi2);
+fbSigHumidity(
+    rIn         := rHumidity,
+    xValid      := xBaseOnline,
+    stCfg       := stSigHumidity,
+    rOut        => rHumidity,
+    xLimitAlarm => xLimHumidity);
+xOverrideActive := fbSigTempInternal.xManualActive
+                   OR fbSigTempRi1.xManualActive
+                   OR fbSigTempRi2.xManualActive
+                   OR fbSigHumidity.xManualActive;
+
+// Status auf die Ausgaenge legen
 xOnline := xBaseOnline; xError := xBaseError; eError := eBaseError;
 END_FUNCTION_BLOCK

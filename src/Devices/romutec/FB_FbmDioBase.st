@@ -18,6 +18,8 @@ Die Aenderungsflags R5500/R5501 werden nicht gelesen, weil das Lesen sie loescht
 Geschrieben wird mit FC 16, wie es die Doku fuer alle Register ausser R6 vorsieht.
 Lampentest gibt es an den FBM-Modulen nicht, xLampTest ist ohne Wirkung.
 Die Sicherheitsfunktion einer Brandschutzklappe muss ohne diesen Baustein funktionieren.
+Digitaleingaenge lassen sich ueber astDi aufbereiten (Negation, Verzoegerung, Softwarehand).
+Die Klappenauswertung astBsk nutzt immer die Rohwerte. Fuer die Relais gibt es bewusst keine Softwarehand.
 
 ------Revisionsanzeiger------
 
@@ -25,6 +27,7 @@ Version			Datum			Verantwortlicher								Bemerkung
 ******************************************************************************************************************************************************************
 
 1.0.0			27.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+1.1.0			27.12.2026		Jens Pasch (pAutomation.io)						Signalaufbereitung ergaenzt (ab PA_Modbus 1.1.0.0)
 
 ####################################################################################################################*)
 VAR_INPUT
@@ -34,6 +37,7 @@ VAR_INPUT
     xClearFaults   : BOOL;                                // Flanke: gespeicherte Klappenfehler im Modul loeschen
     xResetCounters : BOOL;                                // Flanke: alle Zaehler auf 0
     stConfig       : ST_FbmDioCfg;                        // schreiben mit Flanke xWriteConfig
+    astDi : ARRAY[1..4] OF PAMB.ST_MbBinCfg;   // Aufbereitung je DI: Negation, Verzoegerung, Softwarehand
 END_VAR
 VAR_OUTPUT
     axDI           : ARRAY[1..4] OF BOOL;                 // DI 1..4
@@ -46,6 +50,7 @@ VAR_OUTPUT
     astBsk         : ARRAY[1..2] OF ST_FbmBskData;        // Brandschutzklappen 1 und 2
     xBskFault      : BOOL;                                // Sammelmeldung: Fehler oder gefallene Klappe
     stConfigActual : ST_FbmDioCfg;                        // im Modul gelesene Konfiguration
+    xOverrideActive : BOOL;   // mindestens ein Kanal auf Softwarehand
 END_VAR
 VAR
     // Ausstattung, setzt die Ableitung
@@ -75,6 +80,7 @@ VAR
     uiN         : UINT;
     uiIdx       : UINT;
     xErr        : BOOL;
+    afbSigDi : ARRAY[1..4] OF PAMB.FB_MbBinSignal;
 END_VAR
 
 // Kein Lampentest an FBM-Modulen, Konfiguration mit FC 16 schreiben
@@ -294,6 +300,17 @@ FOR uiN := 1 TO uiBskCount DO
         astBsk[uiN].eState := E_FbmBskState.MOVING;
     END_IF
     xBskFault := xBskFault OR astBsk[uiN].xFault OR astBsk[uiN].xFallen;
+END_FOR
+
+// Digitaleingaenge aufbereiten (Vorgabe: unveraendert). Erst nach der Klappenauswertung,
+// damit astBsk immer auf den echten Endlagen beruht
+xOverrideActive := FALSE;
+FOR uiN := 1 TO uiDiCount DO
+    afbSigDi[uiN](
+        xIn   := axDI[uiN],
+        stCfg := astDi[uiN],
+        xOut  => axDI[uiN]);
+    xOverrideActive := xOverrideActive OR afbSigDi[uiN].xManualActive;
 END_FOR
 
 // Sammelfehler: Kommunikationsfehler dieses Bausteins ergaenzen

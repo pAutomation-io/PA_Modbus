@@ -16,6 +16,8 @@ THERMASGARD RTM 1-Modbus / RTM 1-Modbus P (Raumtemperaturfuehler, S+S Regeltechn
 Nach S+S-Anleitung 32400.
   FC 04  3x0001..3x0004  Temperatur 4 s / 32 s, Sollwert-Potentiometer (0..100 %), Taupunkt (Signed 16 Bit, 0,1)
   FC 05  0x0002          Einheitensystem 0 = SI, 1 = imperial
+Messwerte lassen sich ueber stSig... aufbereiten (Kennlinie, Offset, Grenzwert, Filter, Softwarehand).
+Die im Geraet gefilterten Werte (...1s, ...10s, ...32s) bleiben unveraendert.
 
 ------Revisionsanzeiger------
 
@@ -23,6 +25,7 @@ Version			Datum			Verantwortlicher								Bemerkung
 ******************************************************************************************************************************************************************
 
 1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+1.1.0			27.12.2026		Jens Pasch (pAutomation.io)						Signalaufbereitung ergaenzt (ab PA_Modbus 1.1.0.0)
 
 ####################################################################################################################*)
 VAR_INPUT
@@ -40,6 +43,7 @@ VAR_OUTPUT
 END_VAR
 VAR_INPUT
     eUnits : E_SsSwitch := E_SsSwitch.OFF;   // OFF = SI (Default), ON = imperial, KEEP = nicht schreiben
+    stSigTemp : PAMB.ST_MbAnaCfg;   // Aufbereitung Temperatur
 END_VAR
 VAR_OUTPUT
     rTemp        : REAL;   // Temperatur, Abtastung 4 s [Grad C | Grad F]
@@ -47,12 +51,15 @@ VAR_OUTPUT
     rSetpointPot : REAL;   // Sollwert-Potentiometer 0..100 % (nur Variante P)
     rDewPoint    : REAL;   // Taupunkt (berechnet)
     aiRaw        : ARRAY[1..4] OF INT;   // Rohwerte 3x0001..3x0004
+    xLimTemp        : BOOL;   // Grenzwert verletzt: Temperatur
+    xOverrideActive : BOOL;   // mindestens ein Signal auf Softwarehand
 END_VAR
 VAR
     fbIr    : PAMB.FB_MbValue;
     fbUnits : PAMB.FB_MbValue;
     trUnits : FB_SsTrigger;
     xUnits  : BOOL;
+    fbSigTemp : PAMB.FB_MbAnaSignal;
 END_VAR
 // Anschluesse an die Basis uebergeben und Basis aufrufen (Neusenden bei Wiederkehr, Fehlersammlung)
 CopyIn(xEnable := xEnable, iAddrOffset := iAddrOffset, tResend := tResend);
@@ -79,5 +86,16 @@ rDewPoint    := Scale(aiRaw[4], 0.1);
 // Fehler aller Wert-Bausteine einsammeln, Online-Status aus der Hauptabfrage, Ausgaenge setzen
 Track(fbUnits);
 SetOnline(fbIr);
+
+// Messwerte aufbereiten (Vorgabe: unveraendert)
+fbSigTemp(
+    rIn         := rTemp,
+    xValid      := xBaseOnline,
+    stCfg       := stSigTemp,
+    rOut        => rTemp,
+    xLimitAlarm => xLimTemp);
+xOverrideActive := fbSigTemp.xManualActive;
+
+// Status auf die Ausgaenge legen
 xOnline := xBaseOnline; xError := xBaseError; eError := eBaseError;
 END_FUNCTION_BLOCK

@@ -14,6 +14,7 @@ Compiler Version:	3.5.22.30
 Beschreibung:
 romod 8AO (5208): 8 Analogausgaenge 0..10 V mit Handschaltern und Potis.
 R521..R528 Sollwert (0..1000 = 0..10 V), R511..R518 Istwert, R152 Schalter AUTO, R161..R168 Potis.
+Kanaele lassen sich in der Steuerung ueber astAo aufbereiten (Kennlinie, Offset, Grenzwert, Filter, Softwarehand).
 
 ------Revisionsanzeiger------
 
@@ -21,12 +22,14 @@ Version			Datum			Verantwortlicher								Bemerkung
 ******************************************************************************************************************************************************************
 
 1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+1.1.0			27.12.2026		Jens Pasch (pAutomation.io)						Signalaufbereitung ergaenzt (ab PA_Modbus 1.1.0.0)
 
 ####################################################################################################################*)
 VAR_INPUT
     aiSetpoint : ARRAY[1..8] OF INT;        // 0..1000 = 0..10 V
     xRewrite   : BOOL;                      // Flanke: Sollwerte erneut senden
     stConfig   : ST_Romod8AOCfg;            // schreiben mit Flanke xWriteConfig
+    astAo : ARRAY[1..8] OF PAMB.ST_MbAnaCfg;   // Aufbereitung je Kanal, Ergebnis in 0..1000 = 0..10 V
 END_VAR
 VAR_OUTPUT
     aiActual      : ARRAY[1..8] OF INT;     // Istwert der Ausgaenge (0..1000)
@@ -34,6 +37,8 @@ VAR_OUTPUT
     aiPoti        : ARRAY[1..8] OF INT;     // Potistellung 0..1000
     xManualActive : BOOL;
     stConfigActual: ST_Romod8AOCfg;         // im Modul gelesene Konfiguration
+    axLimitAlarm    : ARRAY[1..8] OF BOOL;   // Grenzwert verletzt
+    xOverrideActive : BOOL;                  // mindestens ein Kanal auf Softwarehand
 END_VAR
 VAR
     fbSet    : PAMB.FB_MbValue;
@@ -43,6 +48,8 @@ VAR
     aiSetLim : ARRAY[1..8] OF INT;
     wSwitch  : WORD;
     i        : INT;
+    afbSig : ARRAY[1..8] OF PAMB.FB_MbAnaSignal;
+    arSet  : ARRAY[1..8] OF REAL;   // aufbereitete Sollwerte
 END_VAR
 
 // Geraeteparameter fuer die Basis (erwarteter Modultyp)
@@ -64,9 +71,21 @@ FOR i := 1 TO 8 DO
     stConfigActual.aiSafeValue[i] := UINT_TO_INT(CfgAct(INT_TO_UINT(4 + i)));
 END_FOR
 
+// Sollwerte aufbereiten (Vorgabe: unveraendert)
+xOverrideActive := FALSE;
+FOR i := 1 TO 8 DO
+    afbSig[i](
+        rIn         := INT_TO_REAL(aiSetpoint[i]),
+        xValid      := TRUE,
+        stCfg       := astAo[i],
+        rOut        => arSet[i],
+        xLimitAlarm => axLimitAlarm[i]);
+    xOverrideActive := xOverrideActive OR afbSig[i].xManualActive;
+END_FOR
+
 // Sollwerte auf 0..1000 begrenzen und R521..R528 bei Aenderung schreiben
 FOR i := 1 TO 8 DO
-    aiSetLim[i] := LIMIT(0, aiSetpoint[i], 1000);
+    aiSetLim[i] := REAL_TO_INT(LIMIT(0.0, arSet[i], 1000.0));
 END_FOR
 fbSet(
     itfMaster := itfMaster,

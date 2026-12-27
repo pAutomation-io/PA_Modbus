@@ -23,6 +23,8 @@ Nach S+S-Anleitung 32800.
   FC 05  0x0001..0x0005 LED 1..5, 0x0006 LED-Taster-Status setzen/loeschen, 0x0007 LCD-Beleuchtung, 0x0008 Einheitensystem
   FC 06/16 4x0013 Bargraph-Wert (0..1000 = 0..100 %), 4x0014 Bargraph-Modus, 4x0015..4x0019 LED-Modus,
            4x0020..4x0024 LED-Farbe, 4x0040 Helligkeit LCD-Beleuchtung (0..63)
+Messwerte lassen sich ueber stSig... aufbereiten (Kennlinie, Offset, Grenzwert, Filter, Softwarehand).
+Die im Geraet gefilterten Werte (...1s, ...10s, ...32s) bleiben unveraendert.
 
 ------Revisionsanzeiger------
 
@@ -30,6 +32,7 @@ Version			Datum			Verantwortlicher								Bemerkung
 ******************************************************************************************************************************************************************
 
 1.0.0			18.12.2026		Jens Pasch (pAutomation.io)						Erstellung
+1.1.0			27.12.2026		Jens Pasch (pAutomation.io)						Signalaufbereitung ergaenzt (ab PA_Modbus 1.1.0.0)
 
 ####################################################################################################################*)
 VAR_INPUT
@@ -56,6 +59,8 @@ VAR_INPUT
     eBacklight   : E_SsSwitch := E_SsSwitch.KEEP;   // LCD-Hintergrundbeleuchtung (0x0007)
     uiBrightness : UINT := 63;                      // Helligkeit 0..63 (4x0040), geschrieben bei eBacklight = ON
     xClearButton : BOOL;                            // Flanke: gespeicherten Taster-/LED-Status loeschen (0x0006 = 0)
+    stSigTemp     : PAMB.ST_MbAnaCfg;   // Aufbereitung Temperatur
+    stSigHumidity : PAMB.ST_MbAnaCfg;   // Aufbereitung relative Feuchte
 END_VAR
 VAR_OUTPUT
     rTemp         : REAL;   // Temperatur, Abtastung 4 s
@@ -72,6 +77,9 @@ VAR_OUTPUT
     xButtonReleased: BOOL;  // Praesenztaster freigegeben
     xButton       : BOOL;   // Praesenztaster aktuell
     aiRaw         : ARRAY[1..10] OF INT;   // Rohwerte 3x0001..3x0010
+    xLimTemp        : BOOL;   // Grenzwert verletzt: Temperatur
+    xLimHumidity    : BOOL;   // Grenzwert verletzt: relative Feuchte
+    xOverrideActive : BOOL;   // mindestens ein Signal auf Softwarehand
 END_VAR
 VAR
     fbIr      : PAMB.FB_MbValue;
@@ -96,6 +104,8 @@ VAR
     xBlOn     : BOOL;
     xFalse    : BOOL;
     i         : INT;
+    fbSigTemp     : PAMB.FB_MbAnaSignal;
+    fbSigHumidity : PAMB.FB_MbAnaSignal;
 END_VAR
 // Anschluesse an die Basis uebergeben und Basis aufrufen (Neusenden bei Wiederkehr, Fehlersammlung)
 CopyIn(xEnable := xEnable, iAddrOffset := iAddrOffset, tResend := tResend);
@@ -189,5 +199,23 @@ Track(fbBlOn);
 Track(fbBright);
 Track(fbClear);
 SetOnline(fbIr);
+
+// Messwerte aufbereiten (Vorgabe: unveraendert)
+fbSigTemp(
+    rIn         := rTemp,
+    xValid      := xBaseOnline,
+    stCfg       := stSigTemp,
+    rOut        => rTemp,
+    xLimitAlarm => xLimTemp);
+fbSigHumidity(
+    rIn         := rHumidity,
+    xValid      := xBaseOnline,
+    stCfg       := stSigHumidity,
+    rOut        => rHumidity,
+    xLimitAlarm => xLimHumidity);
+xOverrideActive := fbSigTemp.xManualActive
+                   OR fbSigHumidity.xManualActive;
+
+// Status auf die Ausgaenge legen
 xOnline := xBaseOnline; xError := xBaseError; eError := eBaseError;
 END_FUNCTION_BLOCK
